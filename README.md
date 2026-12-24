@@ -6,6 +6,8 @@ mohedit is a map editor that runs in your browser, on your own computer. Open on
 start with an empty one. Move walls, add doors and windows, place lamps and furniture, and see the light change as you build.
 Then press **Compile and play** and walk through your map in the game a few seconds later.
 
+![A cottage with a yard, open in the editor](docs/images/house.jpg)
+
 - **Opens every kind of map file:** finished maps (`.bsp`), map packages (`.pk3`) and map sources (`.map`)
 - **Builds like a drawing program:** draw a house, drag in doors and windows, turn and reshape anything
 - **Makes round things too:** pipes, arches, vaults and spheres, which you can bend, thicken and pull into shape
@@ -16,12 +18,14 @@ Then press **Compile and play** and walk through your map in the game a few seco
 - **Compiles in seconds**, with its own map compiler
 - **Lets you renew the textures:** export all pictures of a map with a prompt for an image model, and load the new ones back in
 - **Never loses a step:** go back to any earlier state, even after closing the editor
-- **Lets Claude build with you:** Claude Code can work in your maps while you watch, or in another one meanwhile
+- **Lets an AI build with you:** Claude Code, Codex and others can work in your maps while you watch, or in another one meanwhile
+
+![A furnished room in live light](docs/images/room.jpg)
 
 You need your own copy of the game. Nothing of it is included here.
 
 > **This is an early test version.** It is developed and tested on a Mac with Apple chip. On Windows and on Macs with Intel chip it has
-> hardly been tried, and Safari and Firefox are untested. Building with Claude is experimental. Keep copies of maps you care about, and
+> hardly been tried, and Safari and Firefox are untested. Building with an AI and new textures are experimental. Keep copies of maps you care about, and
 > please [report what goes wrong](https://github.com/maurice2k/mohedit/issues).
 
 ## Install
@@ -66,16 +70,35 @@ If the compile window reports a hole, the map is not closed to the outside. **Sh
 
 To change a map you already have, use **Menu > Open** and choose one of the game's maps or a file. The original is never changed.
 
-## Let Claude build
+## Let Claude or Codex build
 
 Click **Claude** in the menu at the top left, tick **Let Claude Code connect to this editor**, and run the command shown there once in a terminal:
 
     claude mcp add --transport http mohedit http://localhost:5180/mcp
 
+For Codex it is the same switch and this command. Other programs that speak MCP over HTTP can use the same address:
+
+    codex mcp add mohedit --url http://localhost:5180/mcp
+
 Then start `claude` and say what you want, for example "Make a new map with a farmhouse: two rooms, furniture, lamps, a yard with a
 wall". Open the same map in the editor to see every change as it happens. Everything Claude does stands in the history, so you can
 undo it. It takes its own pictures with an invisible Chrome, Edge or Chromium; no tab has to be open. **Stop** in the same window
 keeps it from changing anything. It never replaces a saved map unless you ask for that, and starts the game only if you allow it.
+
+## New textures for a map
+
+1. **Menu > Textures > Export .zip** collects every picture the open map uses, with a list of what each one is for (`textures.csv`) and
+   a prompt with the rules (`prompt.txt`).
+2. Give them to an image model or edit them yourself. Keep names and folders. Start with a few walls and floors: pictures of furniture and
+   vehicles are wrapped around a shape, so nothing in them may move.
+3. **Load pictures** takes the `.zip` or single files: PNG, JPEG or WebP, in any size. The editor brings them into the right shape and puts lost
+   transparent parts back. Nothing moves on the walls.
+
+You see them right away, and in the game when you start it from the editor. They count for every map. The game's files stay as they are, and
+**Back to the originals** removes the new ones. **Save as .pk3** gives you a file for the game's `main` folder. If the game still shows some
+old textures there, set `r_ext_compressed_textures 0`. The sky is not included. Claude and Codex can do steps 1 and 3 too.
+
+New versions of the game's textures are still based on EA's pictures, so think twice before you share them.
 
 ## Good to know
 

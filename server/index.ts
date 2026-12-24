@@ -2,7 +2,7 @@
 import { skyOf, scriptFog } from '../src/core/sky.ts';
 import { createServer as http, type IncomingMessage, type ServerResponse } from 'node:http';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, linkSync, lstatSync, rmSync, readdirSync, copyFileSync, cpSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, symlinkSync, unlinkSync, linkSync, lstatSync, rmSync, readdirSync, copyFileSync, cpSync, statSync } from 'node:fs';
 import { join, dirname, relative, resolve, sep, extname } from 'node:path';
 import { here, app as release, DATA, PORT, keep, mapsDir, settings, gameFolder, gameExe, gameRoot, gameTrouble, latest, mine } from './setup.ts';
 import { homedir } from 'node:os';
@@ -120,7 +120,13 @@ async function play(name: string, dm: boolean, at: string, key = '') {
   if (key) scripts.place(name, key);
   const exe = gameExe(root), bsp = join(USER, 'main/maps/editor', name + '.bsp'); if (!exe || !existsSync(exe)) throw new Bad(exe ? `The game was not found at ${exe}.` : 'No game program was found in the game folder. Set "exe" in ' + join(DATA, 'settings.json') + '.'); if (!existsSync(bsp)) throw new Bad('Compile the map first.'); if (runner.running) throw new Bad('The game is already running.', 409); ready(name);
   const cfg = join(homedir(), 'Library/Application Support/MOHAARecomp/main/configs'), mine = join(USER, 'main/configs'); if (existsSync(cfg) && !existsSync(mine)) cpSync(cfg, mine, { recursive: true });
-  await runner.start({ exe, root: process.env.MOHAA_DIR || root, user: USER, ...(/\.exe$/i.test(exe) && process.platform !== 'win32' ? { wine: { path: WINE, prefix: PREFIX, name: win } } : {}) }, name, dm, at ? placeIn(at) : null);
+  const port = !/\.exe$/i.test(exe) || /recomp/i.test(exe), dir = process.env.MOHAA_DIR || root;
+  await runner.start({ exe, root: port && pictures.count && !WIN ? linked(dir) : dir, user: USER, plain: pictures.count > 0, ...(/\.exe$/i.test(exe) && process.platform !== 'win32' ? { wine: { path: WINE, prefix: PREFIX, name: win } } : {}) }, name, dm, at ? placeIn(at) : null);
+}
+/** The Mac version lists .pk3 files only in the game's folder. With new textures it gets a folder of links to the game's files and to them. */
+function linked(dir: string): string {
+  const to = join(DATA, 'play'); mkdirSync(join(to, 'main'), { recursive: true }); for (const d of [to, join(to, 'main')]) for (const f of readdirSync(d)) if (lstatSync(join(d, f)).isSymbolicLink()) unlinkSync(join(d, f));
+  for (const [a, b] of [[dir, to], [join(dir, 'main'), join(to, 'main')]]) for (const f of readdirSync(a)) if (!existsSync(join(b, f)) && f !== 'main') symlinkSync(join(a, f), join(b, f)); symlinkSync(join(USER, 'main/zzz_mohedit_textures.pk3'), join(to, 'main/zzzzzzzzzzzzzzzzzzzz_mohedit_textures.pk3')); return to;
 }
 /** The game writes a list of slow files for its loading bar and crashes on its own empty list, which small maps produce. One entry prevents that. */
 function ready(name: string) { const slow = 'ntextures/mohmenu/black.tga'; writeFileSync(join(USER, 'main/maps/editor', name + '.min'), `3\n1 ${slow.length + 1}\n${slow}\n1\n`); }

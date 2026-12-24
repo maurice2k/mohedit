@@ -166,7 +166,8 @@ Both compilers write to `user/main/maps/editor`. `src/build/props.ts` holds the 
 
 New textures (`server/textures.ts`, `server/png.ts`, Menu > Textures) are kept in `textures/` of the data folder and packed into
 `user/main/zzz_mohedit_textures.pk3`, which only a game started from the editor reads. The 3D view shows them; sizes on walls and both
-compilers still use the originals. The game looks for .tga first, so every new picture is written as one.
+compilers still use the originals. The game looks for a .jpg before a .tga, so new pictures are .jpg, or .tga with see-through
+parts. The Mac version does not list .pk3 files in our folder, so it starts from `play/`, a folder of links. The game's .dds files are switched off then.
 Tests of what comes back out of a `.bsp` compile small maps with mohmap (`test/compile.ts`) and are skipped if it is not built.
 
 ## Where a map leaks

@@ -1,10 +1,10 @@
 /**
  * The pictures of a map as a .zip for remastering, and new ones back in. The new ones are kept in the editor's own data
- * folder; the game's files stay as they are. The game asks for .tga first and takes a .jpg only where there is none, so
- * every new picture becomes a .tga. Sizes on walls come from the originals everywhere, see Game.find and Assets.tex.
+ * folder; the game's files stay as they are. The game looks for a .jpg first and then for a .tga, in all
+ * its files, so a new picture becomes a .jpg, or a .tga if parts of it are see-through. Sizes on walls come from the originals everywhere, see Game.find and Assets.tex.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'; import { dirname, join } from 'node:path';
-import type { Assets } from './assets.ts'; import { listDir, readEntry } from './paks.ts'; import { readZip, writeZip } from './zip.ts'; import { clear, decodePng, encodePng, encodeTga, isPng, resize, type Pic } from './png.ts';
+import type { Assets } from './assets.ts'; import { listDir, readEntry } from './paks.ts'; import { readZip, writeZip } from './zip.ts'; import { encodeJpeg } from './jpeg.ts'; import { clear, decodePng, encodePng, encodeTga, isPng, resize, type Pic } from './png.ts';
 import { decodeTga } from '../src/core/image.ts'; import { isTool, type Obj } from '../src/core/map.ts'; import { geo, modelOf } from '../src/core/space.ts';
 export const NEW = ':new', LARGEST = 2048;
 export interface Used { /** Path in the game, without ending. */ path: string; names: string[]; w: number; h: number; clear: boolean; sides: number; on: string[] }
@@ -33,13 +33,14 @@ There are ${list.length} pictures:
 ${list.map(u => `${u.path}: ${u.w} x ${u.h}, ${u.on.join(', ')}${u.clear ? ', see-through' : ''}`).join('\n')}
 `;
 export class Textures {
-  private as: Assets; private dir: string; private pak: string; private own = new Map<string, number>(); private short: Map<string, string[]> | null = null;
+  private as: Assets; private dir: string; private pak: string; private own = new Map<string, { t: number; end: string }>(); private short: Map<string, string[]> | null = null;
   /** `dir` keeps the new pictures, `pak` is the file the game reads them from when it is started here. */
-  constructor(as: Assets, dir: string, pak: string) { this.as = as; this.dir = dir; this.pak = pak; for (const f of listDir(dir, /\.tga$/i)) this.own.set(bare(f.path), Math.round(f.time)); }
+  constructor(as: Assets, dir: string, pak: string) { this.as = as; this.dir = dir; this.pak = pak; for (const f of listDir(dir, /\.(tga|jpg)$/i)) this.own.set(bare(f.path), { t: Math.round(f.time), end: f.path.slice(-4).toLowerCase() }); let old = 0; /* The first version wrote everything as .tga. */ for (const [k, v] of this.own) if (v.end === '.tga') { const b = readFileSync(this.file(k)); if (b[16] === 24) { this.keep(k, { ...decodeTga(b) }); old++; } } if (old) this.publish(); }
   get count() { return this.own.size; }
-  private file(k: string) { return join(this.dir, ...k.split('/')) + '.tga'; }
+  private file(k: string, end = this.own.get(k)!.end) { return join(this.dir, ...k.split('/')) + end; }
+  private keep(k: string, p: Pic) { const was = this.own.get(k), end = clear(p) ? '.tga' : '.jpg', f = this.file(k, end); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.tmp', end === '.tga' ? encodeTga(p) : encodeJpeg(p)); renameSync(f + '.tmp', f); if (was && was.end !== end) rmSync(this.file(k, was.end), { force: true }); this.own.set(k, { end, t: Math.max((was?.t || 0) + 1, Math.round(statSync(f).mtimeMs)) }); }
   /** What the 3D view shows for a picture of the game. */
-  shown<T extends { path: string | null; pak: string }>(t: T): T { const k = t.path && bare(t.path), at = k && this.own.get(k); return at ? { ...t, path: k + '.tga', pak: NEW + at } : t; }
+  shown<T extends { path: string | null; pak: string }>(t: T): T { const k = t.path && bare(t.path), at = k && this.own.get(k); return at ? { ...t, path: k + at.end, pak: NEW + at.t } : t; }
   read(path: string): Buffer | null { const k = bare(path); return this.own.has(k) ? readFileSync(this.file(k)) : null; }
   private original(k: string): Pic | null { const e = this.as.image(k); if (!e || !/\.tga$/i.test(e.name)) return null; try { return decodeTga(readEntry(e)); } catch { return null; } }
   used(objs: Iterable<Obj>, o: { models?: boolean; pak?: string } = {}): Used[] {
@@ -74,13 +75,13 @@ export class Textures {
       try {
         const d = e.read(); let p: Pic; if (isPng(d)) p = decodePng(d); else if (/\.tga$/i.test(e.name)) p = decodeTga(d); else { r.later.push({ name: k + '.png', data: d.toString('base64') }); continue; }
         const [w, h] = sizeFor(this.as.size(k), [p.w, p.h]); p = resize(p, w, h); if (!clear(p)) { const o = this.original(k); /* Image models like to lose the transparent parts. */ if (o && clear(o)) { const a = resize(o, w, h); p = { w, h, data: p.data.slice() }; for (let i = 3; i < p.data.length; i += 4) p.data[i] = a.data[i]; } }
-        const f = this.file(k); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.tmp', encodeTga(p)); renameSync(f + '.tmp', f); this.own.set(k, Math.max((this.own.get(k) || 0) + 1, Math.round(statSync(f).mtimeMs))); r.done.push({ path: k, w, h });
+        this.keep(k, p); r.done.push({ path: k, w, h });
       } catch (x) { r.left.push(`${e.name}: ${(x as Error).message}`); }
     }
     if (r.done.length && !more) this.publish(); return r;
   }
   /** All new pictures as a file for the game's main folder. */
-  pk3(): Buffer { return writeZip([...this.own.keys()].sort().map(k => ({ name: k + '.tga', data: readFileSync(this.file(k)) })), 1); }
+  pk3(): Buffer { return writeZip([...this.own.keys()].sort().map(k => ({ name: k + this.own.get(k)!.end, data: readFileSync(this.file(k)) })), 1); }
   publish() { if (!this.own.size) { rmSync(this.pak, { force: true }); return; } mkdirSync(dirname(this.pak), { recursive: true }); writeFileSync(this.pak + '.tmp', this.pk3()); try { renameSync(this.pak + '.tmp', this.pak); } catch { rmSync(this.pak + '.tmp', { force: true }); throw new Error('The new pictures are kept, but the game is using the old file. Close the game and load them again.'); } }
   /** Back to the originals. Removes only the pictures loaded here. */
   forget() { for (const k of this.own.keys()) if (existsSync(this.file(k))) rmSync(this.file(k)); this.own.clear(); this.publish(); }

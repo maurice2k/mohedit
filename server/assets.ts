@@ -5,6 +5,7 @@ import { parseTik, expandTik, readSkd, joinModels, hang, looksOf, type Bone, typ
 import { parseMap, type Brush, type Face } from '../src/core/map.ts';
 import { Game, readEntry } from './paks.ts';
 export interface TexInfo { path: string | null; w: number; h: number; mask: boolean; blend: string; trans: number; two: boolean; parms: string[]; pak: string; sun?: number[]; glow?: number[]; turn?: 'halo' | 'sprite' }
+import { ENTITIES } from './entities.ts';
 export interface EntClass { name: string; color: [number, number, number]; min?: number[]; max?: number[]; flags: string[]; doc: string; model?: string }
 const EXT = ['.tga', '.jpg', '.jpeg'];
 export class Assets {
@@ -55,6 +56,7 @@ export class Assets {
   classes(): EntClass[] {
     const out = new Map<string, EntClass>(), scan = (s: string, model?: string) => { for (const m of s.matchAll(/\/\*QUAKED\s+(\S+)\s*\(([^)]*)\)\s*(\?|\(([^)]*)\)\s*\(([^)]*)\))?([^\n]*)\n?([\s\S]*?)\*\//g)) { const v = (t?: string) => t?.trim().split(/\s+/).map(Number); if (!out.has(m[1])) out.set(m[1], { name: m[1], color: (v(m[2]) as [number, number, number]) || [1, 0, 1], min: v(m[4]), max: v(m[5]), flags: m[6].trim().split(/\s+/).filter(Boolean), doc: m[7].replace(/\*{5,}.*/, '').trim(), model }); } };
     for (const p of [...this.game.paks].reverse()) if (p.stock || p.name === 'entdefs.pk3') for (const [k, e] of p.files) { if (p.name === 'entdefs.pk3' && k.endsWith('.cpp')) scan(readEntry(e).toString('latin1')); else if (/^models\/.*\.tik$/.test(k)) scan(readEntry(e).toString('latin1'), e.name.replace(/^models\//i, '')); }
+    for (const c of ENTITIES) if (!out.has(c.name)) out.set(c.name, c);
     return [...out.values()].sort((a, b) => a.name < b.name ? -1 : 1);
   }
 }

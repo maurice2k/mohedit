@@ -7,8 +7,9 @@ test('qualities become options', () => {
   for (const q of ['geometry', 'fast']) assert.deepEqual(geometryStep(q, '').args, []); for (const q of ['sky', 'bounce', 'final']) { assert.deepEqual(geometryStep(q, '').args, ['-lightmapdensity', '16']); assert.deepEqual(geometryStep(q, '"lightmapdensity" "8"').args, []); }
 });
 test('the program is found, or the hint says what to do', () => {
+  const find = (env = {}) => findMohmap(here, env, 'linux');
   const d = dir(), here = d, exe = join(d, 'mohmap/mohmap'); mkdirSync(join(d, 'mohmap')); try {
-    assert.match(findMohmap(here, {}).hint, /make/); assert.equal(findMohmap(here, {}).path, ''); writeFileSync(exe, 'x', { mode: 0o644 }); if (posix) assert.equal(findMohmap(here, {}).path, ''); rmSync(exe); writeFileSync(exe, 'x', { mode: 0o755 }); assert.deepEqual(findMohmap(here, {}), { path: exe, spare: '', hint: '', slow: '' });
+    assert.match(find().hint, /make/); assert.equal(find().path, ''); writeFileSync(exe, 'x', { mode: 0o644 }); if (posix) assert.equal(find().path, ''); rmSync(exe); writeFileSync(exe, 'x', { mode: 0o755 }); assert.deepEqual(find(), { path: exe, spare: '', hint: '', slow: '' });
     assert.equal(findMohmap(here, {}, 'win32').path, ''); writeFileSync(exe + '.exe', 'x', { mode: 0o755 }); assert.equal(findMohmap(here, {}, 'win32').path, exe + '.exe'); assert.equal(findMohmap(here, { MOHMAP: exe }).path, exe); assert.match(findMohmap(here, { MOHMAP: join(d, 'none') }).hint, /MOHMAP/); assert.equal(findMohmap(here, { MOHMAP: d }).path, '');
   } finally { rmSync(d, { recursive: true }); }
 });

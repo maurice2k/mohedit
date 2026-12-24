@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const KNOWN = '5e129651e30978c6b6b5b06d4b27cff63acf10c28d73222db4d809b07b975ba4';
@@ -28,7 +28,7 @@ function compile(name, exe, first, threads) {
 try {
   const wasm = [join(here, 'wasm', 'mohmap.mjs')], a = compile('wasm', process.execPath, wasm, 4), b = compile('wasm 1', process.execPath, wasm, 1); console.log(`${process.platform} Node ${process.version} ${a.hash}`);
   check(a.hash === KNOWN, 'the known result'); check(a.hash === b.hash, 'the same with one thread'); check(!/leaked/.test(a.text) && /0\.\.\.1\.\.\./.test(a.text), 'no leak, progress shown');
-  if (process.argv[2]) check(compile('native', process.argv[2], [], 4).hash === a.hash, 'the same bytes as the native program');
+  if (process.argv[2]) check(compile('native', resolve(process.argv[2]), [], 4).hash === a.hash, 'the same bytes as the native program');
   const p = spawnSync(process.execPath, [...wasm, '-gamedir', join(top, 'Spiel für wasm'), join(top, 'fehlt.map')], { encoding: 'utf8' }); check(p.status === 1 && /ERROR[\s\S]*fehlt\.map: No such file/.test(p.stdout), 'a missing map is an error');
 } finally { rmSync(top, { recursive: true, force: true }); }
 process.exitCode = failed ? 1 : 0;

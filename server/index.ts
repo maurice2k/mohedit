@@ -24,6 +24,7 @@ import { Game as Running, checkPlace } from './remote.ts';
 import { holeIn } from './hole.ts';
 import { findMohmap, geometryStep, lightSteps, runMohmap, saysWhich, leakPath, plainJpeg } from './mohmap.ts';
 import { expandTik, parseTik } from '../src/core/model.ts';
+import { NEW, Textures } from './textures.ts';
 
 const root = await gameFolder(), WIN = process.platform === 'win32';
 const MAPS = mapsDir(), AUTO = join(DATA, 'autosave'), BUILD = join(DATA, 'game'), USER = join(DATA, 'user'), TOOLS = process.env.MOHTOOLS || settings().tools || join(root, 'MOHTools'), SOURCES = join(TOOLS, 'maps');
@@ -31,11 +32,12 @@ for (const d of [MAPS, AUTO, join(BUILD, 'main/maps'), join(USER, 'main/maps/edi
 const kept = prefabs(MAPS), own = () => listDir(MAPS, /\.map$/i).filter(f => !f.path.startsWith(FOLDER));
 const t0 = Date.now(), game = new Game(root), assets = new Assets(game); console.log(`${game.paks.length} paks, ${assets.all.size} shaders read in ${Date.now() - t0} ms`);
 let classes: ReturnType<Assets['classes']> | null = null;
+const pictures = new Textures(assets, join(DATA, 'textures'), join(USER, 'main/zzz_mohedit_textures.pk3'));
 
 class Bad extends Error { code: number; constructor(m: string, code = 400) { super(m); this.code = code; } }
 const inDir = (dir: string, p: string) => { const f = resolve(dir, p); if (!f.startsWith(dir + sep)) throw new Bad('That path is outside the folder.'); return f; };
 const mapName = (n: string | null) => { if (!n || !/^[a-z0-9_-]{1,60}$/i.test(n)) throw new Bad('Use only letters, digits, - and _ in the map name.'); return n; };
-const readBody = (q: IncomingMessage) => new Promise<Buffer>((ok, no) => { const a: Buffer[] = []; let n = 0; q.on('data', (c: Buffer) => { n += c.length; if (n > 128 << 20) { no(new Bad('Too large', 413)); q.destroy(); } else a.push(c); }); q.on('end', () => ok(Buffer.concat(a))); q.on('error', no); });
+const readBody = (q: IncomingMessage, most = 128 << 20) => new Promise<Buffer>((ok, no) => { const a: Buffer[] = []; let n = 0; q.on('data', (c: Buffer) => { n += c.length; if (n > most) { no(new Bad('Too large', 413)); q.destroy(); } else a.push(c); }); q.on('end', () => ok(Buffer.concat(a))); q.on('error', no); });
 const json = (r: ServerResponse, v: unknown) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(v)); };
 const bytes = (r: ServerResponse, b: Uint8Array) => { r.setHeader('content-type', 'application/octet-stream'); r.end(b); };
 const put = (f: string, b: Uint8Array) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + '.tmp', b); renameSync(f + '.tmp', f); };
@@ -134,6 +136,10 @@ const shots = new Shots(`http://localhost:${PORT}/shot`, () => findBrowser(setti
   async pack(key, name, o) { const f = join(MAPS, mapName(name) + '.pk3'); if (existsSync(f)) throw new Bad(`${name}.pk3 exists already. Save the map under another name first.`, 409); const ask = (what: string, b: object) => hist.handle(what, async () => Buffer.from(JSON.stringify({ key, name, ...b }))), ready = await ask('POST ready', {}) as { needs: unknown }, b = await ask('POST export', { mode: o.history, dir: o.type, anyway: o.old }) as Buffer; writeFileSync(f, b, { flag: 'wx' }); return { file: name + '.pk3', size: b.length, needs: ready.needs }; },
   game: { start: (name, dm, at, key) => play(mapName(name), dm, at, key), go: (at, fly) => runner.go(placeIn(at), fly).catch(e => { throw new Bad(e.message); }), reload: async (name, key) => { if (!existsSync(join(USER, 'main/maps/editor', mapName(name) + '.bsp'))) throw new Bad('Compile the map first.'); scripts.place(name, key); ready(name); await runner.reload(name).catch(e => { throw new Bad(e.message); }); }, status: () => { const { state, name } = runner.status(); return { state, name }; } },
   files: () => ({ work: hist.list().map(f => 'w:' + f.path), backups: listDir(AUTO, /\.map$/i).map(f => f.path), maps: own().map(f => f.path.replace(/\.map$/i, '')), sources: listDir(SOURCES, /\.map$/i).map(f => f.path), compiled: [...listDir(join(root, 'main/maps'), /\.bsp$/i).map(f => ({ pak: '', path: 'maps/' + f.path })), ...[...game.paks].sort((a, b) => Number(b.stock) - Number(a.stock)).flatMap(p => [...p.files.values()].filter(e => /\.bsp$/i.test(e.name)).map(e => ({ pak: p.name, path: e.name })))] }),
+  textures: {
+    export(objs, name, o) { const l = pictures.used(objs, o), f = mapName(name) + '_textures.zip'; if (!l.length) throw new Bad('This map uses no textures yet.'); if (existsSync(join(MAPS, f))) throw new Bad(`${f} exists already. Move it away or rename it first.`, 409); const b = pictures.pack(l, o.pak); writeFileSync(join(MAPS, f), b, { flag: 'wx' }); return { file: join(MAPS, f), size: b.length, list: l }; },
+    import(name) { const f = inDir(MAPS, name); if (!/\.zip$/i.test(f) || !existsSync(f)) throw new Bad('There is no such .zip in the map folder.', 404); if (statSync(f).size > 512 << 20) throw new Bad('The file is too large.'); const r = pictures.take(name, readFileSync(f)); return { done: r.done, left: [...r.left, ...r.later.map(x => `${x.name.replace(/\.png$/, '')}: save it as PNG`)] }; },
+  },
   prefabs: { list: () => kept.list(), read: n => kept.read(n), save: (n, t) => kept.save(n, t) },
   source(p, backup) { const f = inDir(backup ? AUTO : SOURCES, p); if (!/\.map$/i.test(f) || !existsSync(f)) throw new Bad('There is no such map. list_maps shows them.', 404); return latin1(readFileSync(f)); },
   compiled(p, path) { const x = p ? game.paks.find(q => q.name === p) : null, e = x?.files.get(path.toLowerCase()), f = p ? '' : inDir(join(root, 'main/maps'), path.replace(/^maps\//i, '')); if (!/\.bsp$/i.test(path) || (p ? !e : !existsSync(f))) throw new Bad('There is no such compiled map. list_maps shows them.', 404); const pak = x && !x.stock ? p : ''; return { ...openBsp(e ? readEntry(e) : readFileSync(f), pak), pak }; },
@@ -160,8 +166,8 @@ async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     case 'POST bsp': return json(r, openBsp(await readBody(q)));
     /* Only backups. Maps themselves are written by rooms.save(). */
     case 'POST backup': { const n = mapName(g('name')), b = await readBody(q); parseMap(latin1(b)); const f = join(AUTO, n + '.map'); if (g('first') && existsSync(f) && !readFileSync(f).equals(b)) keepOld(n, f); put(f, b); return json(r, { ok: true }); }
-    case 'POST tex': { const { names, pak, full } = JSON.parse((await readBody(q)).toString()) as { names: string[]; pak: string; full?: boolean }; return json(r, Object.fromEntries(names.slice(0, 20000).map(n => [n, assets.tex(String(n), pak, full)]))); }
-    case 'GET image': { const p = g('path'), e = /\.(tga|jpe?g)$/i.test(p) ? (g('pak') ? game.paks.find(x => x.name === g('pak'))?.files.get(p.toLowerCase()) : game.find(p)) : undefined; if (!e) throw new Bad('No such image', 404); r.setHeader('cache-control', 'max-age=3600'); return bytes(r, readEntry(e)); }
+    case 'POST tex': { const { names, pak, full } = JSON.parse((await readBody(q)).toString()) as { names: string[]; pak: string; full?: boolean }; return json(r, Object.fromEntries(names.slice(0, 20000).map(n => [n, pictures.shown(assets.tex(String(n), pak, full))]))); }
+    case 'GET image': { const p = g('path'); if (g('pak').startsWith(NEW)) { const b = pictures.read(p); if (!b) throw new Bad('No such image', 404); return bytes(r, b); } const e = /\.(tga|jpe?g)$/i.test(p) ? (g('pak') ? game.paks.find(x => x.name === g('pak'))?.files.get(p.toLowerCase()) : game.find(p)) : undefined; if (!e) throw new Bad('No such image', 404); r.setHeader('cache-control', 'max-age=3600'); return bytes(r, readEntry(e)); }
     case 'GET prefabs': return json(r, kept.list());
     case 'GET prefab': return bytes(r, toLatin1(kept.read(g('name'))));
     case 'GET prefabpic': r.setHeader('content-type', 'image/png'); return void r.end(kept.picture(g('name')));
@@ -169,6 +175,12 @@ async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     case 'POST prefabpic': kept.keepPicture(g('name'), await readBody(q)); return json(r, { ok: true });
     case 'POST prefabgone': kept.remove(g('name')); return json(r, { ok: true });
     case 'GET textures': return json(r, assets.names());
+    case 'GET pictures': return json(r, { count: pictures.count });
+    case 'POST pictures/export': { const l = pictures.used(parseMap((await readBody(q)).toString('latin1')).objs, { models: g('models') === '1', pak: g('pak') }); if (!l.length) throw new Bad('This map uses no textures yet.'); return bytes(r, pictures.pack(l, g('pak'))); }
+    case 'POST pictures/import': { const b = await readBody(q, 2 ** 30); try { return json(r, { ...pictures.take(g('name'), b, true), count: pictures.count }); } catch (e) { throw new Bad((e as Error).message); } }
+    case 'POST pictures/ready': try { pictures.publish(); } catch (e) { throw new Bad((e as Error).message); } return json(r, { ok: true });
+    case 'GET pictures/pk3': if (!pictures.count) throw new Bad('There are no new textures yet.', 404); return bytes(r, pictures.pk3());
+    case 'POST pictures/forget': try { pictures.forget(); } catch (e) { throw new Bad((e as Error).message); } return json(r, { count: 0 });
     case 'GET model': return json(r, assets.model(g('name'), g('pak')));
     case 'GET classes': return json(r, classes ||= assets.classes());
     case 'POST compile': { const n = mapName(g('name')); if (g('key')) scripts.place(n, g('key')); const text = latin1(await readBody(q)), objs = objsOf(g('key')); return g('tool') === 'ea' ? compile(r, n, text, g('quality'), objs) : compileMohmap(r, n, text, g('quality'), g('legacy') === '1', objs); }

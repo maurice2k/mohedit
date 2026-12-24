@@ -11,6 +11,7 @@
   import Game from './Game.svelte';
   import History from './History.svelte';
   import Share from './Share.svelte';
+  import Pictures from './Pictures.svelte';
   import Claude from './Claude.svelte';
   import Find from './Find.svelte';
   import View from './View.svelte';
@@ -32,7 +33,7 @@
   const nameOf = (k: Kind) => TOOLS.find(t => t[0] === k)![1], keyOf = (k: Kind) => k === 'select' ? '1 or tap S' : '12TV34567890-=CG'[TOOLS.findIndex(t => t[0] === k)];
   const run = (f: () => Promise<unknown> | void) => async () => { try { ui.error = ''; await f(); } catch (e) { ui.busy = ''; fail((e as Error).message); } };
   onMount(() => { void getJson<{ update: string; page: string }>('version').then(v => { update = { tag: v.update.replace(/^v/, ''), page: v.page }; }).catch(() => {}); ed.mount(view, cv, inset, tag); void run(async () => { ui.busy = 'Starting'; const k = lastKey(), r = k ? await ed.hist.join(k).catch(() => null) : null; if (!r) return ed.newMap(); await ed.openOld(r, 'Everything is as you left it.'); })(); });
-  let share: Share, claude: Claude, script: Script, settings: Settings;
+  let pictures: Pictures, share: Share, claude: Claude, script: Script, settings: Settings;
   const safe = () => !ui.dirty || !ui.undo || confirm('This map has changes you have not saved. Leave it anyway? Its steps stay in its history.');
   async function showOpen() { list = null; openDlg.showModal(); try { list = await getJson<List>('list'); } catch (e) { openDlg.close(); fail((e as Error).message); } }
   const load = (f: () => Promise<void>) => run(async () => { if (!safe()) return; openDlg.close(); await f(); });
@@ -83,7 +84,7 @@
   <Menu id="mainmenu" label="Menu" cls="ib gh">{#snippet face()}<svg viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>{/snippet}{#snippet children(close)}
     {@render item('new', 'New', '', run(async () => { if (safe()) await ed.newMap(); }), close)}{@render item('open', 'Open…', 'Cmd+O', showOpen, close)}{@render item('save', 'Save', 'Cmd+S', () => save(false), close)}{@render item('saveas', 'Save as…', 'Shift+Cmd+S', () => save(true), close)}<hr />
     {@render item('findbtn', 'Find…', 'Cmd+F', () => ed.find.panel(ui.panel ? '' : 'find'), close, !!ui.panel)}{@render item('history', 'History', '', () => { ui.panel = ''; ui.history = ui.history ? '' : 'steps'; }, close, !!ui.history)}<hr />
-    {@render item('claudebtn', 'Claude', '', () => void claude.show(), close)}{@render item('scriptbtn', 'Script', '', () => void script.show(), close)}<hr />
+    {@render item('claudebtn', 'Claude', '', () => void claude.show(), close)}{@render item('scriptbtn', 'Script', '', () => void script.show(), close)}{@render item('texturesbtn', 'Textures…', '', () => void pictures.show(), close)}<hr />
     {@render item('settingsbtn', 'Settings…', 'Cmd+,', () => void settings.show(), close)}{/snippet}</Menu>
   <h1 title={ui.pak}>{ui.name || 'untitled'}</h1>{#if ui.dirty}<span class="mut">Unsaved</span>{/if}
   <button id="undo" class="ib gh" disabled={!ui.undo} title={ui.undo ? `Undo: ${ui.undo}` : 'Undo'} aria-label="Undo" onclick={() => ed.undo()}><svg viewBox="0 0 16 16"><path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H6" /></svg></button><button id="redo" class="ib gh" disabled={!ui.redo} title={ui.redo ? `Redo: ${ui.redo}` : 'Redo'} aria-label="Redo" onclick={() => ed.redo()}><svg viewBox="0 0 16 16"><path d="m10.5 3 3 3-3 3M13.5 6H6a3.500 3.500 0 0 0 0 7h4" /></svg></button>
@@ -137,6 +138,7 @@
 <Claude bind:this={claude} />
 <Settings bind:this={settings} />
 <Script {ed} bind:this={script} />
+<Pictures {ed} bind:this={pictures} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
 <Share {ed} bind:this={share} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
 <style>
   header{grid-area:top;--h:28px;position:relative;z-index:20;display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}header>:global(*){flex:none}header button{white-space:nowrap}h1{font-size:13px;font-weight:600;margin:0 2px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header .gap{flex:1 1 0}.grid{display:flex;gap:6px;align-items:center}.grid select{width:58px;padding:0 4px}

@@ -163,6 +163,10 @@ Then the log says so once, and WebAssembly is used until the server starts again
 and the compile dialog has a line about it.
 
 Both compilers write to `user/main/maps/editor`. `src/build/props.ts` holds the surface and contents numbers that Live light, terrain and Claude's tools need.
+
+New textures (`server/textures.ts`, `server/png.ts`, Menu > Textures) are kept in `textures/` of the data folder and packed into
+`user/main/zzz_mohedit_textures.pk3`, which only a game started from the editor reads. The 3D view shows them; sizes on walls and both
+compilers still use the originals. The game looks for .tga first, so every new picture is written as one.
 Tests of what comes back out of a `.bsp` compile small maps with mohmap (`test/compile.ts`) and are skipped if it is not built.
 
 ## Where a map leaks

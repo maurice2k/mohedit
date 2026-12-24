@@ -14,6 +14,7 @@ Then press **Compile and play** and walk through your map in the game a few seco
 - **Shapes landscapes:** raise hills, dig valleys, smooth and flatten the ground, or load it from a picture
 - **Shows the real light while you work:** sun, lamps, shadows and bounced light
 - **Compiles in seconds**, with its own map compiler
+- **Lets you renew the textures:** export all pictures of a map with a prompt for an image model, and load the new ones back in
 - **Never loses a step:** go back to any earlier state, even after closing the editor
 - **Lets Claude build with you:** Claude Code can work in your maps while you watch, or in another one meanwhile
 

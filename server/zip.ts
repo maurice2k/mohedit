@@ -1,10 +1,10 @@
 /** Writes and reads .pk3 files (zip) in memory. */
 import { deflateRawSync, inflateRawSync, crc32 } from 'node:zlib';
 /** No dates and no system fields: the file says nothing about the computer it was made on. */
-export function writeZip(files: { name: string; data: Uint8Array }[]): Buffer {
+export function writeZip(files: { name: string; data: Uint8Array }[], level = 9): Buffer {
   const parts: Buffer[] = [], dir: Buffer[] = []; let at = 0;
   for (const f of files) {
-    const name = Buffer.from(f.name, 'latin1'), packed = deflateRawSync(f.data, { level: 9 }), store = packed.length >= f.data.length, body = store ? Buffer.from(f.data) : packed, h = Buffer.alloc(30), c = Buffer.alloc(46), sum = crc32(f.data);
+    const name = Buffer.from(f.name, 'latin1'), packed = deflateRawSync(f.data, { level }), store = packed.length >= f.data.length, body = store ? Buffer.from(f.data) : packed, h = Buffer.alloc(30), c = Buffer.alloc(46), sum = crc32(f.data);
     h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(store ? 0 : 8, 8); h.writeUInt16LE(0x21, 12); h.writeUInt32LE(sum, 14); h.writeUInt32LE(body.length, 18); h.writeUInt32LE(f.data.length, 22); h.writeUInt16LE(name.length, 26);
     c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); h.copy(c, 10, 8, 30); c.writeUInt32LE(at, 42); parts.push(h, name, body); dir.push(c, name); at += 30 + name.length + body.length;
   }

@@ -8,7 +8,8 @@ main() {
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then file=mohedit-mac-arm64.tar.gz; else file=mohedit-mac-x64.tar.gz; fi
   root="$HOME/Library/Application Support/mohedit-app"; mkdir -p "$root/versions" "$HOME/.local/bin"; tmp="$(mktemp -d "$root/new-XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
   echo 'Downloading the MOHAA editor ...'
-  curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"; curl -fL --progress-bar "$base/$file" -o "$tmp/$file"
+  curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || { echo "The download did not work. Is there a release? See https://github.com/$repo/releases" >&2; exit 1; }
+  curl -fL --progress-bar "$base/$file" -o "$tmp/$file"
   want="$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/SHA256SUMS")"; got="$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1)"
   [ -n "$want" ] && [ "$want" = "$got" ] || { echo 'The download is damaged. Nothing was installed.' >&2; exit 1; }
   mkdir "$tmp/x"; tar -xf "$tmp/$file" -C "$tmp/x"; version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$tmp/x/mohedit/app.json")"

@@ -6,12 +6,22 @@
   $base = if ($env:MOHEDIT_DOWNLOAD) { $env:MOHEDIT_DOWNLOAD } else { "https://github.com/$repo/releases/latest/download" }
   $root = Join-Path $env:LOCALAPPDATA 'Programs\mohedit'; $tmp = Join-Path ([IO.Path]::GetTempPath()) ('mohedit-' + [guid]::NewGuid())
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  function Get-File($url, $out) {
+    for ($i = 1; ; $i++) {
+      try { Invoke-WebRequest -UseBasicParsing $url -OutFile $out; return } catch {
+        $answer = $_.Exception.Response
+        if ($answer -and [int]$answer.StatusCode -eq 404) { throw "There is no release to download yet. See https://github.com/$repo/releases" }
+        if ($i -ge 3) { throw "The download did not work: $($_.Exception.Message) Either there is no release yet (see https://github.com/$repo/releases), or a proxy, firewall or virus scanner is in the way. Nothing was installed." }
+        Start-Sleep -Seconds 2
+      }
+    }
+  }
   New-Item -ItemType Directory -Force $tmp, (Join-Path $root 'versions') | Out-Null
   try {
     Write-Host 'Downloading the MOHAA editor ...'
     $zip = Join-Path $tmp $file; $sums = Join-Path $tmp 'SHA256SUMS'
-    Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile $sums
-    Invoke-WebRequest -UseBasicParsing "$base/$file" -OutFile $zip
+    Get-File "$base/SHA256SUMS" $sums
+    Get-File "$base/$file" $zip
     $line = Get-Content $sums | Where-Object { $_ -match "^[0-9a-f]{64} [ *]$([regex]::Escape($file))$" } | Select-Object -First 1
     if (-not $line -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $line.Substring(0, 64)) { throw 'The download is damaged. Nothing was installed.' }
     Expand-Archive $zip (Join-Path $tmp 'x')

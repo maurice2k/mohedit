@@ -15,6 +15,13 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      # The installer's words when there is nothing to download, in the PowerShell that comes with Windows.
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:MOHEDIT_DOWNLOAD = 'https://github.com/maurice2k/mohedit/releases/download/none'
+          try { Get-Content install.ps1 -Raw | Invoke-Expression; throw 'It went on.' } catch { "$_"; if ("$_" -notmatch 'no release') { exit 1 } }
+          exit 0
   # mohmap as WebAssembly, a GPL program like the native one. Built here because the Mac runners have no Docker.
   wasm:
     runs-on: ubuntu-latest

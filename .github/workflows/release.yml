@@ -36,3 +36,23 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" release/mohedit-* release/SHA256SUMS --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+  # What the README tells people to type, in the PowerShell that comes with Windows.
+  install:
+    needs: release
+    runs-on: windows-latest
+    defaults: { run: { shell: powershell } }
+    steps:
+      - run: |
+          $ErrorActionPreference = 'Stop'
+          irm "https://raw.githubusercontent.com/maurice2k/mohedit/$env:GITHUB_REF_NAME/install.ps1" | iex
+          $v = mohedit version; "version $v"; if ("v$v" -ne $env:GITHUB_REF_NAME) { throw 'Another version was installed.' }
+          mohedit where
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'MOH Editor.lnk'))) { throw 'No entry in the Start menu.' }
+      - run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\mohedit\versions\$($env:GITHUB_REF_NAME.Substring(1))"
+          $env:MOHEDIT_QUIET = '1'; $p = Start-Process (Join-Path $dir 'node.exe') 'bin\mohedit.ts' -WorkingDirectory $dir -PassThru -NoNewWindow
+          $ok = $false; for ($i = 0; $i -lt 30 -and -not $ok; $i++) { Start-Sleep 1; try { $a = irm http://localhost:5180/api/version; $ok = $a.app -eq 'mohedit' } catch { } }
+          if ($ok) { $page = iwr -UseBasicParsing http://localhost:5180/; "page $($page.StatusCode), $($page.RawContentLength) bytes" }
+          Stop-Process -Id $p.Id; if (-not $ok) { throw 'The editor did not start.' }
+          & (Join-Path $dir 'mohmap\mohmap.exe'); "mohmap ended with $LASTEXITCODE"; if ($LASTEXITCODE -ne 1) { throw 'mohmap does not run.' }
+          exit 0

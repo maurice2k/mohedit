@@ -1,0 +1,4 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict'; import { isMac, keyNames, shortcut } from '../src/core/keynames.ts';
+test('keys have the names of the keyboard in front of you', () => { const s = 'Alt+drag, Option (Alt) up, Cmd (Ctrl) nearer, Shift+Cmd+G, Options'; assert.equal(keyNames(s, true), 'Option+drag, Option up, Cmd nearer, Shift+Cmd+G, Options'); assert.equal(keyNames(s, false), 'Alt+drag, Alt up, Ctrl nearer, Shift+Ctrl+G, Options'); });
+test('systems', () => { assert.ok(isMac('MacIntel')); assert.ok(isMac('macOS')); assert.ok(!isMac('Win32')); assert.ok(!isMac('Linux x86_64')); });
+test('shortcuts as menus write them', () => { assert.equal(shortcut('Shift+Cmd+Enter', true), '⇧⌘↵'); assert.equal(shortcut('Shift+Cmd+Enter', false), 'Ctrl+Shift+Enter'); assert.equal(shortcut('Cmd+,', true), '⌘,'); assert.equal(shortcut('Cmd+,', false), 'Ctrl+,'); });

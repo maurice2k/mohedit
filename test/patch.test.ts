@@ -1,0 +1,7 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { patchMesh } from '../src/core/geom.ts';
+import { sheetOf, edgesOf, subPoints, soften } from '../src/core/sheets.ts';
+import type { Patch } from '../src/core/map.ts';
+test('a patch faces the way EA stores it: along its rows across its columns', () => { const pts = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) pts.push({ p: [i * 32, j * 32, 0], uv: [0, 0] }); const m = patchMesh({ t: 'patch', id: 1, ord: 1, ent: 1, tex: '', w: 3, h: 3, c: 0, f: 0, v: 0, ext: '', pts } as unknown as Patch); assert.deepEqual(m.nrm.slice(0, 3).map(v => v + 0), [0, 0, 1]); const [a, b, c] = m.idx.slice(0, 3).map(i => m.pos.slice(i * 3, i * 3 + 3)); assert.ok((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0); });
+test('shadow edges are measured four times', () => { const s = sheetOf([[0, 0, 0], [64, 0, 0], [64, 64, 0], [0, 64, 0]], [0, 0, 1]), px = new Uint16Array(s.w * s.h * 4); for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) px.set(i < 2 ? [0, 0, 0, 255] : [1600, 1600, 1600, 255], (j * s.w + i) * 4); const e = edgesOf(s, px); assert.equal(e.length, 2 * s.h); assert.ok(e.every(k => [1, 2].includes(k % s.w))); const p: number[] = []; subPoints(s, 1, false, q => p.push(q.p[0])); assert.deepEqual(p.slice(0, 2).map(v => Math.round(v * 10) / 10), [21.3, 21.3]); soften(px, [1], Uint16Array.from([0, 0, 0, 255, 1600, 1600, 1600, 255, 9, 9, 9, 0, 1600, 1600, 1600, 255])); assert.equal(px[4], 1066); });

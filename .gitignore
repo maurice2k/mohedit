@@ -1,0 +1,16 @@
+node_modules
+dist
+release
+.cache
+work
+maps
+mohmap/build
+mohmap/mohmap
+mohmap/mohmap.exe
+mohmap/wasm
+.DS_Store
+# never the game's files or anything made from them
+*.pk3
+*.bsp
+*.map
+*.mohedit

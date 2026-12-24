@@ -1,0 +1,12 @@
+import { GAME, needsGame } from './game.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { densityOf, withDensity } from '../src/core/map.ts';
+import { sheetOf } from '../src/core/sheets.ts';
+import { gridOf } from '../src/core/bounce.ts';
+import { readBsp } from '../src/core/bsp.ts';
+import { Game } from '../server/paks.ts';
+import type { V3 } from '../src/core/vec.ts';
+test('density is read, set and taken away again', () => { assert.equal(densityOf('+surfaceparm detail surfaceDensity 8'), 8); assert.equal(densityOf('+surfaceparm detail'), null); assert.equal(withDensity('+surfaceparm detail surfaceDensity 8', 4), '+surfaceparm detail surfaceDensity 4'); assert.equal(withDensity('surfaceDensity 8', null), ''); assert.equal(withDensity('', 4), 'surfaceDensity 4'); });
+test('a finer face has more light points but the same patches', () => { const v: V3[] = [[0, 0, 0], [128, 0, 0], [128, 128, 0], [0, 128, 0]], a = sheetOf(v, [0, 0, 1]), b = sheetOf(v, [0, 0, 1], 4); assert.deepEqual([a.w, b.w], [9, 33]); assert.deepEqual([gridOf(a).cols, gridOf(b).cols], [2, 2]); assert.equal(sheetOf(v, [0, 0, 1], 64).w, 9); });
+test('the banner walls of m1l1 come back with their 4 units', needsGame, () => { const b = new Game(GAME).read('maps/m1l1.bsp', 'Pak5.pk3')!, m = readBsp(b, { size: () => [64, 64] } as Parameters<typeof readBsp>[1]).map, n: Record<string, number> = {}; for (const o of m.objs) if (o.t === 'brush') for (const f of o.faces) { const d = densityOf(f.ext); n[d ?? 'normal'] = (n[d ?? 'normal'] || 0) + 1; } console.log(JSON.stringify(n)); assert.ok(n[4] > 20 && n.normal > 5000); const wall = m.objs.some(o => o.t === 'brush' && o.faces.some(f => densityOf(f.ext) === 4 && f.tex === 'algiers/afrik_wall1b' && Math.abs(f.p[0][1] + 384) < 70)); assert.ok(wall); });

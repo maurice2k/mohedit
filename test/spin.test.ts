@@ -1,0 +1,9 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import { angleAt, ringPoints, stay, turnAbout, wrap } from '../src/core/spin.ts'; import { add, apply, dot, len, sub, type V3 } from '../src/core/vec.ts'; import { boxFaces, isValid, planeOf, solidOf, texel, transformFace } from '../src/core/geom.ts';
+test('quarter turns are exact and four of them do nothing', () => { for (const k of [0, 1, 2]) { const m = turnAbout(k, 90); assert.ok(m.flat().every(v => v === 0 || Math.abs(v) === 1)); let p: V3 = [3, 5, 7]; for (let i = 0; i < 4; i++) p = apply(m, p); assert.deepEqual(p.map(v => v + 0), [3, 5, 7]); } });
+test('the ring angle grows with the turn', () => { for (const k of [0, 1, 2]) { const c: V3 = [8, 16, 24], l = ringPoints(k, c, 50, 72), d: V3 = [0, 0, 0]; d[k] = -1; const at = (p: V3) => { const o: V3 = [...p]; o[k] += 100; return angleAt(k, c, o, d)!; }; assert.ok(Math.abs(wrap(at(l[6]) - at(l[0])) - 30) < 1e-6); const m = turnAbout(k, 30), q = add(apply(m, l[0]), stay(m, c)); assert.ok(len(sub(q, l[6])) < 1e-9); } });
+test('a turned box keeps its shape, its size and its texture', () => {
+  for (const [k, g] of [[2, 30], [2, 22.5], [0, 15], [1, 37.3]]) { const f = boxFaces([0, 0, 0], [64, 32, 16], 'x'), m = turnAbout(k, g), d = stay(m, [32, 16, 8]), t = f.map(x => transformFace(x, m, d)), s = solidOf(t.map(planeOf)); assert.ok(isValid(s)); assert.equal(s.polys.length, 6);
+    const e = s.polys.flatMap(p => p.v.map((a, i) => len(sub(a, p.v[(i + 1) % p.v.length])))).sort((a, b) => a - b); assert.ok(Math.abs(e[0] - 16) < 0.01 && Math.abs(e[23] - 64) < 0.01);
+    if (k === 2) f.forEach((x, i) => { const a = texel(x, planeOf(x).n), b = texel(t[i], planeOf(t[i]).n), p = x.p.map(q => { const u = a(q), v = b(add(apply(m, q), d)); return [u[0] - v[0], u[1] - v[1]]; }); for (const j of [0, 1]) for (const q of p) { const r = (q[j] - p[0][j]); assert.ok(Math.abs(r) < 0.1, `${k} ${g} side ${i}: ${r}`); } }); }
+  void dot; });

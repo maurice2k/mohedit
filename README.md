@@ -1,0 +1,125 @@
+# mohedit
+
+**Open any Medal of Honor: Allied Assault map, change it, and play it.**
+
+mohedit is a map editor that runs in your browser, on your own computer. Open one of the game's own maps, a map you downloaded, or
+start with an empty one. Move walls, add doors and windows, place lamps and furniture, and see the light change as you build.
+Then press **Compile and play** and walk through your map in the game a few seconds later.
+
+- **Opens every kind of map file:** finished maps (`.bsp`), map packages (`.pk3`) and map sources (`.map`)
+- **Builds like a drawing program:** draw a house, drag in doors and windows, turn and reshape anything
+- **Makes round things too:** pipes, arches, vaults and spheres, which you can bend, thicken and pull into shape
+- **Reuses what you have:** copy between maps, keep prefabs, replace a texture everywhere
+- **Edits the map script** (`.scr`), with sounds and poses to choose from lists
+- **Shapes landscapes:** raise hills, dig valleys, smooth and flatten the ground, or load it from a picture
+- **Shows the real light while you work:** sun, lamps, shadows and bounced light
+- **Compiles in seconds**, with its own map compiler
+- **Never loses a step:** go back to any earlier state, even after closing the editor
+- **Lets Claude build with you:** Claude Code can work in your maps while you watch, or in another one meanwhile
+
+You need your own copy of the game. Nothing of it is included here.
+
+> **This is an early test version.** It is developed and tested on a Mac with Apple chip. On Windows and on Macs with Intel chip it has
+> hardly been tried, and Safari and Firefox are untested. Building with Claude is experimental. Keep copies of maps you care about, and
+> please [report what goes wrong](https://github.com/maurice2k/mohedit/issues).
+
+## Install
+
+**Windows 10 or 11**, in PowerShell:
+
+    irm https://raw.githubusercontent.com/maurice2k/mohedit/main/install.ps1 | iex
+
+**Mac** (macOS 13.5 or newer), in the Terminal:
+
+    curl -fsSL https://raw.githubusercontent.com/maurice2k/mohedit/main/install.sh | sh
+
+No administrator rights are needed. Then type `mohedit`, or use **MOH Editor** in the Start menu on Windows. The first time, it asks for
+your game folder. Use Chrome or Edge: they can use the graphics card for the light.
+
+| | |
+| --- | --- |
+| `mohedit` | start the editor |
+| `mohedit update` | install the newest version |
+| `mohedit rollback` | go back to the version before |
+| `mohedit game FOLDER` | use another game folder |
+| `mohedit where` | show where your maps and settings are |
+
+Your maps are in `Documents/MOH Editor`. Updates never touch them.
+
+**Without the installer:** download the archive for your system from [Releases](https://github.com/maurice2k/mohedit/releases), unpack it and run
+`node.exe bin\mohedit.ts` in it (Mac: `./node bin/mohedit.ts`).
+
+**Remove it:** delete `%LOCALAPPDATA%\Programs\mohedit` and `%LOCALAPPDATA%\mohedit-data` (Mac: `mohedit-app` and `mohedit` in
+`~/Library/Application Support`, and `~/.local/bin/mohedit`). Your maps stay.
+
+## Your first map
+
+1. **Menu > New** gives you a closed yard with sky, sun and player starts.
+2. Pick **Building** on the left and drag a rectangle on the ground. Move the mouse up for the height, then click.
+3. Pick **Door** or **Window** and click a wall. Doors open in the game.
+4. Pick **Entity**, choose a lamp below, and click where it should go.
+5. Open **Display** at the top and switch to live light.
+6. Press **Compile and play**.
+
+If the compile window reports a hole, the map is not closed to the outside. **Show it** takes you there.
+
+To change a map you already have, use **Menu > Open** and choose one of the game's maps or a file. The original is never changed.
+
+## Let Claude build
+
+Click **Claude** in the menu at the top left, tick **Let Claude Code connect to this editor**, and run the command shown there once in a terminal:
+
+    claude mcp add --transport http mohedit http://localhost:5180/mcp
+
+Then start `claude` and say what you want, for example "Make a new map with a farmhouse: two rooms, furniture, lamps, a yard with a
+wall". Open the same map in the editor to see every change as it happens. Everything Claude does stands in the history, so you can
+undo it. It takes its own pictures with an invisible Chrome, Edge or Chromium; no tab has to be open. **Stop** in the same window
+keeps it from changing anything. It never replaces a saved map unless you ask for that, and starts the game only if you allow it.
+
+## Good to know
+
+- The programs are not signed, so Windows or your virus scanner may ask before running them. If the map compiler `mohmap` is blocked, the
+  editor uses a second version of it (WebAssembly) that is slower but makes the same maps. The compile window says so.
+- The editor only listens on your own computer. Installed versions ask GitHub twice a day at most whether there is a newer one; put
+  `"updateCheck": false` into `settings.json` to stop that.
+- To compile with EA's original tools, which are slow, put them into a folder named `MOHTools` inside the game folder. On a Mac they need Wine.
+- Maps are saved as `.map` files, which EA's own editor MOHRadiant can open too. A finished map does not contain everything its
+  source had: groups and hint blocks are missing when you open a `.bsp`.
+- **Play** starts `MOHAA.exe` from the game folder. Name another program as `"exe"` in `settings.json`.
+
+## mohmap, and what EA's compilers do differently
+
+`mohmap` does the work of EA's `Q3map.exe` and `MOHlight.exe`: geometry, visibility and light. We compared it with EA's own programs,
+using the map sources EA published.
+
+- **Same maps, much faster.** `mohdm6` with light and 8 bounces takes about 2 seconds on a recent Mac. EA's light tool alone took almost
+  10 minutes there.
+- **EA's bounced light has a mistake.** It shares light out by what a surface receives instead of what it gives. Some surfaces stay dark,
+  others get far too bright. mohmap does it right.
+- **EA's bounced light can differ from run to run.** The tool cuts surfaces into small patches, on several threads at once. All of them
+  seem to use the same scratch memory without waiting for each other, so now and then one overwrites the corners another is working on.
+  The patch then has a wrong size or floats in mid-air, and some spots get wrong light. Which ones depends on timing. With `-threads 1`
+  this does not happen, but it takes much longer. In mohmap every thread has its own memory, so the result is always the same.
+- **EA's compiler often fails to join surfaces that belong together.** mohmap needs 2.3% fewer on average.
+- **Want EA's result anyway?** Tick **Exactly like EA**, or use `--use-legacy-ea-logic` on the command line. The geometry of 7 of the
+  10 maps we could compare is then identical byte for byte, apart from the time stamp. In the other three, a few bytes of leftover
+  memory differ.
+
+### Why `mohdm6` looks darker than your own version of it
+
+EA compiled its finished `mohdm6` **without bounced light**. The seven other EA maps we checked have it. So if you open `mohdm6` and
+compile it, or look at it in Live light, it gets brighter than the original. Nothing is wrong with your map. For the original look:
+
+- turn off **Bounces** at the top while Live light is on
+- compile with the quality **With sky light**, which leaves bounced light out
+
+More in [mohmap's README](mohmap/README.md).
+
+How it works inside: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Licence
+
+The editor is under the [MIT licence](LICENSE). `mohmap/` is a separate program under the GPL, version 2 or later
+([COPYING.txt](mohmap/COPYING.txt)), based on q3map from id Software's Quake III Arena source release; see [its README](mohmap/README.md).
+
+Medal of Honor: Allied Assault is a trademark of Electronic Arts. This project has nothing to do with EA.

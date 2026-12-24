@@ -1,0 +1,39 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix: { os: [macos-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+  # mohmap as WebAssembly, a GPL program like the native one. Built here because the Mac runners have no Docker.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: make -C mohmap wasm
+      - run: node mohmap/src/wasm/test.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: mohmap-wasm, path: mohmap/wasm, if-no-files-found: error }
+  wasm-runs:
+    needs: wasm
+    strategy:
+      matrix: { os: [macos-latest, windows-latest], node: [24, 26] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: mohmap-wasm, path: mohmap/wasm }
+      - run: node mohmap/src/wasm/test.mjs

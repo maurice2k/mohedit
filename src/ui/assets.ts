@@ -1,0 +1,30 @@
+/** Textures and models for the 3D view, fetched when first needed. */
+import * as THREE from 'three';
+import { post, getBytes, getJson, q, type TexInfo, type EntClass } from './api.ts';
+import { decodeTga } from '../core/image.ts';
+import { isTool } from '../core/map.ts';
+import type { ModelMesh } from '../core/model.ts';
+export const image = async (path: string, pak: string) => { const b = await getBytes('image?' + q({ path, pak })); if (/\.tga$/i.test(path)) return decodeTga(b); const m = await createImageBitmap(new Blob([b as BlobPart])), c = new OffscreenCanvas(m.width, m.height), x = c.getContext('2d')!; x.drawImage(m, 0, 0); return { w: m.width, h: m.height, data: new Uint8Array(x.getImageData(0, 0, m.width, m.height).data.buffer) }; };
+export const mean = (d: Uint8Array): [number, number, number] => { let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 28) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; } n = n * 255 || 1; return [r / n, g / n, b / n]; };
+export const helper = (t: string) => isTool(t) || /^sky\//i.test(t);
+export const see = (t: string) => t.toLowerCase();
+export class Assets {
+  info = new Map<string, TexInfo>(); mats = new Map<string, THREE.MeshLambertMaterial>(); models = new Map<string, ModelMesh | null>(); classes = new Map<string, EntClass>(); pak = ''; redraw = () => {}; /** The average colour of every picture shown, 0 to 1. */ average = new Map<string, [number, number, number]>(); private asked = new Set<string>(); private queue: (() => Promise<void>)[] = []; private active = 0;
+  clear(pak: string) { if (pak === this.pak) return; this.pak = pak; this.info.clear(); this.models.clear(); for (const m of this.mats.values()) { m.map?.dispose(); m.dispose(); } this.mats.clear(); }
+  async loadClasses() { for (const c of await getJson<EntClass[]>('classes')) this.classes.set(c.name, c); }
+  async need(names: Iterable<string>, full = false) { const n = [...new Set([...names].map(see))].filter(x => !this.info.has((full ? '*' : '') + x)); if (!n.length) return; const r: Record<string, TexInfo> = await (await post('tex', JSON.stringify({ names: n, pak: this.pak, full }))).json(); for (const k in r) this.info.set((full ? '*' : '') + k, r[k]); }
+  async needModels(names: Iterable<string>) { const n = [...new Set(names)].filter(x => !this.models.has(x)); await Promise.all(n.map(async m => { this.models.set(m, null); const r = await getJson<ModelMesh | null>('model?' + q({ name: m, pak: this.pak })).catch(() => null); this.models.set(m, r); if (r) await this.need(r.surfaces.map(s => s.shader), true); })); }
+  helper(t: string) { return helper(t) || !!this.info.get(see(t))?.parms.includes('sky'); }
+  size(t: string): [number, number] { const i = this.info.get(see(t)); return i ? [i.w, i.h] : [64, 64]; }
+  get loading() { return this.active + this.queue.length > 0; }
+  private run() { while (this.active < 8 && this.queue.length) { this.active++; this.queue.shift()!().catch(() => {}).finally(() => { this.active--; this.redraw(); this.run(); }); } }
+  /** `key` starts with * for model shaders. */
+  mat(key: string, two = false): THREE.MeshLambertMaterial {
+    const id = key + (two ? '|2' : ''); let m = this.mats.get(id); if (m) return m; const t = this.info.get(key), h = this.helper(key), glass = t?.blend === 'blend' || t?.blend === 'add' || t?.blend === 'filter';
+    m = new THREE.MeshLambertMaterial({ color: '#8d8a80', side: two || t?.two ? THREE.DoubleSide : THREE.FrontSide, transparent: h || glass, opacity: h ? 0.35 : 1, alphaTest: t?.mask ? 0.5 : 0, depthWrite: !(h || glass), blending: t?.blend === 'add' ? THREE.AdditiveBlending : t?.blend === 'filter' ? THREE.MultiplyBlending : THREE.NormalBlending }); this.mats.set(id, m); const mat = m;
+    if (key === 'common/caulk') m.color.set('#57544b'); else if (t?.path) { const p = t.path; this.queue.push(async () => { const i = await image(p, t.pak); this.average.set(key, mean(i.data)); const x = new THREE.DataTexture(i.data, i.w, i.h, THREE.RGBAFormat); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.colorSpace = THREE.SRGBColorSpace; x.magFilter = THREE.LinearFilter; x.minFilter = THREE.LinearMipmapLinearFilter; x.generateMipmaps = true; x.anisotropy = 8; x.needsUpdate = true; mat.map = x; mat.color.set('#ffffff'); mat.needsUpdate = true; }); this.run(); }
+    return m;
+  }
+  /** Small picture for the texture list. */
+  thumb(t: string, c: HTMLCanvasElement) { if (this.asked.has(t + c.dataset.n)) return; void (async () => { await this.need([t]); const i = this.info.get(see(t)); if (!i?.path) return; const m = await image(i.path, i.pak), s = new OffscreenCanvas(m.w, m.h); s.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(m.data.buffer), m.w, m.h), 0, 0); const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, c.width, c.height); })().catch(() => {}); }
+}

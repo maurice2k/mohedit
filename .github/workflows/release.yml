@@ -1,0 +1,38 @@
+# A tag such as v0.2.0 builds all versions and publishes them as a release.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  # mohmap as WebAssembly, a GPL program like the native one. Built here because the Mac runners have no Docker.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: make -C mohmap wasm
+      - run: node mohmap/src/wasm/test.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: mohmap-wasm, path: mohmap/wasm, if-no-files-found: error }
+  release:
+    needs: wasm
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: brew install mingw-w64
+      - run: npm ci
+      - run: npm run check
+      - uses: actions/download-artifact@v4
+        with: { name: mohmap-wasm, path: mohmap/wasm }
+      - run: make -C mohmap -j4
+      - run: node mohmap/src/wasm/test.mjs mohmap/mohmap
+      - run: npm test
+      - run: node scripts/pack.ts --version "${GITHUB_REF_NAME#v}"
+      - run: gh release create "$GITHUB_REF_NAME" release/mohedit-* release/SHA256SUMS --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

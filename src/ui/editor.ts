@@ -509,7 +509,7 @@ export class Editor {
   /* ---- entities ---- */
   /** What the Entity tool would place, standing at the origin of the map. */
   private modelWait: Promise<void> | null = null; private fresh(): Entity { const c = this.as.classes.get(ui.cls), kv: [string, string][] = [['classname', ui.cls]]; if (c?.model) { kv.push(['model', c.model]); if (!this.as.models.has(c.model)) this.modelWait = this.as.needModels([c.model]).then(() => { this.dirty = true; }); } kv.push(['origin', '0 0 0']); if (ui.cls === 'light') kv.push(['light', '300'], ['_color', '1 0.93 0.8']); else kv.push(['angle', '0']); return { t: 'ent', id: -1, ord: 0, kv }; }
-  /** Things with a body stand on surfaces. Lights and other markers float where they are put. */
+  /** Things with a body stand on surfaces. Lights and other markers touch the surface under the cursor when placed, walls too, and float where they are moved after that. */
   private rests(o: Obj): o is Entity { if (o.t !== 'ent' || !originOf(o)) return false; const c = get(o, 'classname') || '', m = modelOf(o); return (!!m && !!this.as.models.get(m)) || (!/^light/.test(c) && this.as.classes.get(c)?.min?.length === 3); }
   private thingAt(e: PointerEvent): Hit | null { const h = this.pick(e); return h && this.doc.objs.get(h.id)?.t === 'ent' ? h : null; }
   /** A placed thing takes another one on top if it is clearly larger, like a table. */
@@ -518,7 +518,7 @@ export class Editor {
   private rest(o: Entity, h: Hit, free: boolean, wall: boolean, sat?: V3): Rest | null { return this.tools.rest(o, h, wall, free ? 1 : Math.min(ui.grid, 8), sat); }
   /** The side that belongs on a wall, if this thing has one. */
   private backFor(o: Entity) { return this.tools.backFor(o); }
-  private restText(r: Rest | null, h: Hit | null) { return !r?.on ? '' : r.on === 'floor' && h && Math.abs(h.n[2]) <= 0.7 ? 'On the floor. Option: on this wall' : 'On the ' + r.on; }
+  private restText(r: Rest | null, h: Hit | null) { return !r?.on ? '' : r.on === 'floor' && get(r.o, 'classname') === 'light' ? 'On the floor. Once placed, Shift+drag lifts it' : r.on === 'floor' && h && Math.abs(h.n[2]) <= 0.7 ? 'On the floor. Option: on this wall' : 'On the ' + r.on; }
   /** Starts moving a thing. The point it stands on, or hangs from, stays under the same spot of the cursor. */
   private grabThing(e: PointerEvent, d: Drag, h: Hit) {
     const o = this.doc.objs.get(h.id)!; this.clearTmp(); this.drag = { ...d, kind: 'move', hit: h, from: h.p, id: h.id, up: ui.view === '3d' && e.shiftKey }; if (o.g && !e.altKey) { this.drag.sub = true; this.doc.begin(); return; } if (ui.view === '3d' && !e.shiftKey && this.rests(o)) {
@@ -532,7 +532,7 @@ export class Editor {
   private over3(e: PointerEvent) { if (ui.view !== '3d') return null; const y = this.ray(e); return this.world.pick(y.o, y.d, { real: true, things: true }); }
   private placeAt(e: PointerEvent): Rest | null {
     const f = this.fresh(), s = (v: number) => snap(v, Math.min(ui.grid, 8)); if (ui.view !== '3d') { const p = this.point(e, 0)!, b = this.world.selBox(this.doc.sel); p[AXIS[ui.view]] = b ? b.max[AXIS[ui.view]] : 0; return { origin: p.map(s) as V3, rect: null, o: f, on: '' }; }
-    const y = this.ray(e), h = this.world.pick(y.o, y.d, { real: true, things: true }); if (h && this.rests(f)) return this.rest(f, h, e.altKey, e.altKey); const p = h ? mad(h.p, h.n, Math.abs(h.n[2]) > 0.7 ? 0 : 16) : this.point(e, 0); if (!p) return null; const ceil = h && h.n[2] < -0.7; return { origin: [s(p[0]), s(p[1]), Math.round(p[2] + (/^light$/.test(ui.cls) ? (ceil ? -16 : 64) : ceil ? 0 : 8))], rect: null, o: f, on: '' };
+    const y = this.ray(e), h = this.world.pick(y.o, y.d, { real: true, things: true }); if (h) return this.rest(f, h, e.altKey, e.altKey || !this.rests(f)); const p = this.point(e, 0); return p && { origin: [s(p[0]), s(p[1]), Math.round(p[2] + 8)], rect: null, o: f, on: '' };
   }
   private async placeEntity(e: PointerEvent) { this.fresh(); await this.modelWait; if (ui.tool !== 'entity') return; const r = this.placeAt(e); if (!r) return; let id = 0; this.doc.edit('Add ' + ui.cls, t => { id = t.add<Entity>({ t: 'ent', kv: withKey(r.o, 'origin', r.origin.map(num).join(' ')).kv }).id; }); this.select([id]); }
   /** Entities that point at this one, or that it points at. */

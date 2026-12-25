@@ -1,5 +1,5 @@
 /** Looks for the usual mistakes in a map: things in walls, things that float, brushes in each other. Quick, and no replacement for the compiler. */
-import { geo, modelOf, type Space } from './space.ts';
+import { geo, modelOf, texturesOf, type Space } from './space.ts';
 import { get, isTool, type Entity, type Obj, type Terrain } from './map.ts';
 import { Land } from './terrain.ts';
 import { originOf } from './doc.ts';
@@ -43,7 +43,7 @@ export function troubles(space: Space, ids?: Iterable<number>, most = 40): Troub
     }
     if (rights(e, mm)) { const t = twinOf(e, n => space.kit.cls(n)); say(e.id, `${label} is tilted, but the game puts vehicles that can drive upright.${t ? ` Set classname to ${t.name} and model to ${t.model} to keep the tilt; it does not drive then.` : ''}`); }
     if (!mm) continue; const b = boxes.get(e.id)!, [zl, zh] = space.reach(e), mid = mul(add(b.min, b.max), 0.5), half = mul(sub(b.max, b.min), 0.5), in2 = half.map(v => Math.min(2, v * 0.3)), foliage = /natural|bush|tree|vehicle|corona|^fx_/i.test(c);
-    if (!foliage) { const core: Box = { min: [b.min[0] + in2[0], b.min[1] + in2[1], zl + in2[2]], max: [b.max[0] - in2[0], b.max[1] - in2[1], zh - in2[2]] }, s = boxSolid(core); let v = 0, who: Body | null = null; for (const x of all) { const q = shared(s, x.s); if (q) { v += volume(q); who ||= x; } } const share = v / (volume(core) || 1); if (who && share > 0.12) say(e.id, `${label} is about ${Math.min(100, Math.round(share * 100))}% inside ${name(who.o)}.`); }
+    if (!foliage) { const core: Box = { min: [b.min[0] + in2[0], b.min[1] + in2[1], zl + in2[2]], max: [b.max[0] - in2[0], b.max[1] - in2[1], zh - in2[2]] }, s = boxSolid(core); let v = 0, who: Body | null = null; for (const x of all) { /* invisible blocks around a model belong there */ if (e.g && x.o.g?.id === e.g.id && texturesOf(x.o).every(t => /^common\/\w*clip/i.test(t))) continue; const q = shared(s, x.s); if (q) { v += volume(q); who ||= x; } } const share = v / (volume(core) || 1); if (who && share > 0.12) say(e.id, `${label} is about ${Math.min(100, Math.round(share * 100))}% inside ${name(who.o)}.`); }
     const probe = (d: V3, reach: number, from = mid) => { const h = space.pick(from, d, { real: true, things: true, skip: e.id }); return h ? h.t - reach : Infinity; }, spots: V3[] = [[0, 0], [0.6, 0.6], [-0.6, 0.6], [0.6, -0.6], [-0.6, -0.6]].map(([x, y]) => [mid[0] + half[0] * x, mid[1] + half[1] * y, zl + 4]);
     const below = Math.min(...spots.map(q => probe(DOWN, 4, q))), above = Math.min(...spots.map(q => probe(UP, 4, [q[0], q[1], zh - 4]))), back = backOf(m!.replace(/\?.*/, ''), mul(mm.min, mm.scale), mul(mm.max, mm.scale)), way = back && backIn(e, back), far = (d: V3) => Math.abs(half[0] * d[0]) + Math.abs(half[1] * d[1]) + Math.abs(half[2] * d[2]), side = way ? probe(way, far(way)) : Math.min(...SIDES.map(d => probe(d, far(d))));
     if (below > 3 && above > 3 && side > 3 && !/^fx_/i.test(c)) say(e.id, back ? `${label} belongs on a wall, but none is behind it.` : below === Infinity ? `${label} has nothing below it.` : `${label} floats ${r1(below)} above what is below it.`);

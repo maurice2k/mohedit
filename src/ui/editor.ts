@@ -13,6 +13,7 @@ import { litGroup, FOG } from './lit.ts';
 import { Sky } from './sky.ts';
 import { colorOf, type Fog } from '../core/sky.ts';
 import { asTwin, rights, twinOf } from '../core/vehicles.ts';
+import { swapModel, type Solidity } from '../core/swap.ts';
 import { Live } from './live.ts';
 import { Thumbs } from './thumbs.ts';
 import { CurveTool } from './curves.ts';
@@ -542,6 +543,8 @@ export class Editor {
   goTo(id: number) { const k = this.doc.kids(id).map(o => o.id); this.select(k.length ? k : [id]); this.frame(); }
   /** Of a vehicle the game would set upright: the class that keeps its angle, or ''. Otherwise null. */
   upright(e: Entity): string | null { const m = modelOf(e); return rights(e, m ? this.as.models.get(m) : null) ? twinOf(e, n => this.as.classes.get(n))?.name || '' : null; }
+  /** Another model in the place of one, with blocks that stop players. */
+  async replaceModel(id: number, cls: string, model: string, blocks: Solidity[]) { await this.as.needModels([model]); const e = this.doc.objs.get(id); if (e?.t !== 'ent') return; let l: number[] = []; this.doc.edit('Replace model', t => { l = swapModel(this.tools, t, e, { class: cls, model }, blocks).ids; }); this.world.reset(); this.select(l); this.settled(); }
   toScenery(id: number) { const e = this.doc.objs.get(id) as Entity, t = twinOf(e, n => this.as.classes.get(n)); if (!t) return; this.doc.edit('Make it scenery', x => x.set(asTwin(e, t))); void this.as.needModels([t.model]).then(() => { this.world.reset(); this.settled(); }); this.settled(); say('It keeps this angle in the game now, but does not drive.'); }
   setKey(id: number, k: string, v: string | null) { const o = this.doc.objs.get(id) as Entity; if (/["\n\r{}]/.test(k + (v ?? ''))) return fail('Quotes, braces and line breaks cannot be used in keys and values.'); this.doc.edit('Change ' + k, t => t.set(withKey(o, k, v))); this.refreshSel(); }
   makeEntity(cls: string) { const l = this.doc.selected().filter((o): o is Item => o.t === 'brush' || o.t === 'patch'); if (!l.length || !cls) return; this.doc.edit('Make ' + cls, t => { this.tools.toEntity(t, l, cls); }); this.select(l.map(o => o.id)); }

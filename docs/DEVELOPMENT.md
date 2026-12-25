@@ -169,6 +169,11 @@ which the stones are laid, always the same ones for the same numbers. `// @stone
 of wall gives the shapes; the textures of `stone`, `cap` and `joint` show plain rock, and only `side` a whole painted wall. At a corner the rows
 take turns, so that they interlock; flat bends and plain pieces are mitred.
 
+Own models (`server/models.ts`, Menu > Models) go the same way: `src/core/glb.ts` reads the file, `src/core/remodel.ts` turns axes and size,
+puts plain colours on one chart and simplifies with meshoptimizer, `src/core/skd.ts` writes `.skd`, `.skc` and `.tik`. They are kept in `models/`
+of the data folder and packed into `user/main/zzz_mohedit_models.pk3`. No surface of the game has more than 990 points, so ours stop at 900.
+The files say "full detail at every distance"; EA's models drop points from afar. Light on them is baked per point, so shaders use `rgbGen static`.
+
 New textures (`server/textures.ts`, `server/png.ts`, Menu > Textures) are kept in `textures/` of the data folder and packed into
 `user/main/zzz_mohedit_textures.pk3`, which only a game started from the editor reads. The 3D view shows them; sizes on walls and both
 compilers still use the originals. The game looks for a .jpg before a .tga, so new pictures are .jpg, or .tga with see-through

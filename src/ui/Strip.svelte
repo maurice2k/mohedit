@@ -3,16 +3,16 @@
   import { ui } from './state.svelte.ts';
   import { getJson } from './api.ts';
   import { texturesOf } from './scene.ts';
-  import { CHAPTERS, nice } from './thumbs.ts';
+  import { ALL, chapterOf, nice } from './thumbs.ts';
   let { ed }: { ed: Editor } = $props();
   let all = $state.raw<[string, number][]>([]), find = $state(''), used = $state(false), max = $state(60);
   const words = $derived(find.toLowerCase().split(/\s+/).filter(Boolean)), hit = (s: string) => words.every(w => s.toLowerCase().includes(w));
   const inMap = $derived.by(() => { if (!used) return null; void ui.rev; const s = new Set<string>(); for (const o of ed.doc.objs.values()) for (const t of texturesOf(o)) s.add(t.toLowerCase()); return s; });
-  const tex = $derived(all.filter(([n, stock]) => (inMap ? inMap.has(n) : stock || words.length) && hit(n))), known = $derived.by(() => { void ui.rev; return [...ed.as.classes.values()].filter(c => c.min).map(c => ({ c, name: nice(c.name), at: CHAPTERS.find(x => x[1].test(c.name))![0] })).sort((a, b) => rank(a.c) - rank(b.c)); });
+  const tex = $derived(all.filter(([n, stock]) => (inMap ? inMap.has(n) : stock || words.length) && hit(n))), known = $derived.by(() => { void ui.rev; return [...ed.as.classes.values()].filter(c => c.min).map(c => ({ c, name: nice(c.name), at: chapterOf(c) })).sort((a, b) => rank(a.c) - rank(b.c)); });
   /* Things without a model first, such as light sources and player starts, then real lamps. */
   const rank = (c: { name: string; model?: string }) => !c.model ? 0 : /^(static_)?lamp_/.test(c.name) ? 1 : 2;
   /* A search looks through all chapters. */
-  const cls = $derived(known.filter(k => words.length ? words.every(w => (k.c.name + ' ' + k.name + ' ' + k.at).toLowerCase().includes(w)) : k.at === ui.chapter)), chapters = $derived(CHAPTERS.map(x => x[0]).filter(n => known.some(k => k.at === n)));
+  const cls = $derived(known.filter(k => words.length ? words.every(w => (k.c.name + ' ' + k.name + ' ' + k.at).toLowerCase().includes(w)) : k.at === ui.chapter)), chapters = $derived(ALL.filter(n => known.some(k => k.at === n)));
   const ents = $derived(ui.tool === 'entity');
   $effect(() => { void ents; find = ''; });
   $effect(() => { void find; void used; void ui.chapter; max = 60; list?.scrollTo(0, 0); });

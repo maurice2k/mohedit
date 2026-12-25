@@ -26,6 +26,9 @@ import { holeIn } from './hole.ts';
 import { findMohmap, geometryStep, lightSteps, runMohmap, saysWhich, leakPath, plainJpeg } from './mohmap.ts';
 import { expandTik, parseTik } from '../src/core/model.ts';
 import { NEW, Textures } from './textures.ts';
+import { FRONTS, Models } from './models.ts';
+import { renew } from './mcp-tools.ts';
+import type { Front, How } from '../src/core/remodel.ts';
 
 const root = await gameFolder(), WIN = process.platform === 'win32';
 const MAPS = mapsDir(), AUTO = join(DATA, 'autosave'), BUILD = join(DATA, 'game'), USER = join(DATA, 'user'), TOOLS = process.env.MOHTOOLS || settings().tools || join(root, 'MOHTools'), SOURCES = join(TOOLS, 'maps');
@@ -33,8 +36,10 @@ for (const d of [MAPS, AUTO, join(BUILD, 'main/maps'), join(USER, 'main/maps/edi
 const kept = prefabs(MAPS), own = () => listDir(MAPS, /\.map$/i).filter(f => !f.path.startsWith(FOLDER));
 const t0 = Date.now(), game = new Game(root), assets = new Assets(game); console.log(`${game.paks.length} paks, ${assets.all.size} shaders read in ${Date.now() - t0} ms`);
 let classes: ReturnType<Assets['classes']> | null = null;
-const pictures = new Textures(assets, join(DATA, 'textures'), join(USER, 'main/zzz_mohedit_textures.pk3'));
+const pictures = new Textures(assets, join(DATA, 'textures'), join(USER, 'main/zzz_mohedit_textures.pk3')), own3d = new Models(assets, join(DATA, 'models'), join(USER, 'main/zzz_mohedit_models.pk3'));
 
+/** How a model is to be taken over, from words. */
+function howOf(g: (k: string) => string): How { const n = (k: string, lo: number, hi: number) => { const t = g(k); if (!t) return undefined; const v = Number(t); if (!(v >= lo && v <= hi)) throw new Error(`${k} must be between ${lo} and ${hi}.`); return v; }, front = g('front') || '+z'; if (!FRONTS.includes(front as Front)) throw new Error('front must be +z, -z, +x or -x.'); return { front: front as Front, scale: n('scale', 1e-5, 1e5), height: n('height', 1, 4096), keep: g('origin') === 'keep', triangles: n('triangles', 4, 100000) }; }
 class Bad extends Error { code: number; constructor(m: string, code = 400) { super(m); this.code = code; } }
 const inDir = (dir: string, p: string) => { const f = resolve(dir, p); if (!f.startsWith(dir + sep)) throw new Bad('That path is outside the folder.'); return f; };
 const mapName = (n: string | null) => { if (!n || !/^[a-z0-9_-]{1,60}$/i.test(n)) throw new Bad('Use only letters, digits, - and _ in the map name.'); return n; };
@@ -52,7 +57,7 @@ function openBsp(b: Uint8Array, pak = '') {
 /* ---- ROOMS: the open maps, see docs/LIVE.md. Tabs come in through /live, Claude through server/mcp.ts. ---- */
 const rooms = new MapRooms({ maps: MAPS, work: join(DATA, 'projects'), mapName, moved: (a, b) => scripts.moved(a, b) });
 const scripts: Scripts = new Scripts({ rooms, maps: MAPS, work: join(DATA, 'projects'), backups: AUTO, built: join(USER, 'main/maps/editor'), game, list: join(DATA, 'scripts.json') }), media = new Media(game), part = (p: string): Part => p === 'pre' ? 'pre' : 'main';
-const hist = history({ rooms, work: join(DATA, 'projects'), built: join(USER, 'main/maps/editor'), game, assets, openBsp, mapName, scripts, Bad });
+const hist = history({ rooms, work: join(DATA, 'projects'), built: join(USER, 'main/maps/editor'), game, assets, openBsp, mapName, scripts, models: l => own3d.filesOf(l), Bad });
 /* ---- compiling and playing ---- */
 interface Job { proc: ChildProcess | null; name: string; stop: boolean }
 let job: Job | null = null;
@@ -122,12 +127,12 @@ async function play(name: string, dm: boolean, at: string, key = '') {
   const exe = gameExe(root), bsp = join(USER, 'main/maps/editor', name + '.bsp'); if (!exe || !existsSync(exe)) throw new Bad(exe ? `The game was not found at ${exe}.` : 'No game program was found in the game folder. Set "exe" in ' + join(DATA, 'settings.json') + '.'); if (!existsSync(bsp)) throw new Bad('Compile the map first.'); if (runner.running) throw new Bad('The game is already running.', 409); ready(name);
   const cfg = join(homedir(), 'Library/Application Support/MOHAARecomp/main/configs'), mine = join(USER, 'main/configs'); if (existsSync(cfg) && !existsSync(mine)) cpSync(cfg, mine, { recursive: true });
   const port = !/\.exe$/i.test(exe) || /recomp/i.test(exe), dir = process.env.MOHAA_DIR || root;
-  await runner.start({ exe, root: port && pictures.count && !WIN ? linked(dir) : dir, user: USER, plain: pictures.count > 0, ...(/\.exe$/i.test(exe) && process.platform !== 'win32' ? { wine: { path: WINE, prefix: PREFIX, name: win } } : {}) }, name, dm, at ? placeIn(at) : null);
+  await runner.start({ exe, root: port && (pictures.count || own3d.count) && !WIN ? linked(dir) : dir, user: USER, plain: pictures.count + own3d.count > 0, ...(/\.exe$/i.test(exe) && process.platform !== 'win32' ? { wine: { path: WINE, prefix: PREFIX, name: win } } : {}) }, name, dm, at ? placeIn(at) : null);
 }
-/** The Mac version lists .pk3 files only in the game's folder. With new textures it gets a folder of links to the game's files and to them. */
+/** The Mac version lists .pk3 files only in the game's folder. With new textures or models it gets a folder of links to the game's files and to them. */
 function linked(dir: string): string {
   const to = join(DATA, 'play'); mkdirSync(join(to, 'main'), { recursive: true }); for (const d of [to, join(to, 'main')]) for (const f of readdirSync(d)) if (lstatSync(join(d, f)).isSymbolicLink()) unlinkSync(join(d, f));
-  for (const [a, b] of [[dir, to], [join(dir, 'main'), join(to, 'main')]]) for (const f of readdirSync(a)) if (!existsSync(join(b, f)) && f !== 'main') symlinkSync(join(a, f), join(b, f)); symlinkSync(join(USER, 'main/zzz_mohedit_textures.pk3'), join(to, 'main/zzzzzzzzzzzzzzzzzzzz_mohedit_textures.pk3')); return to;
+  for (const [a, b] of [[dir, to], [join(dir, 'main'), join(to, 'main')]]) for (const f of readdirSync(a)) if (!existsSync(join(b, f)) && f !== 'main') symlinkSync(join(a, f), join(b, f)); for (const n of ['models', 'textures']) { const f = join(USER, `main/zzz_mohedit_${n}.pk3`); if (existsSync(f)) symlinkSync(f, join(to, `main/zzzzzzzzzzzzzzzzzzzz_mohedit_${n}.pk3`)); } return to;
 }
 /** The game writes a list of slow files for its loading bar and crashes on its own empty list, which small maps produce. One entry prevents that. */
 function ready(name: string) { const slow = 'ntextures/mohmenu/black.tga'; writeFileSync(join(USER, 'main/maps/editor', name + '.min'), `3\n1 ${slow.length + 1}\n${slow}\n1\n`); }
@@ -147,10 +152,17 @@ const shots = new Shots(`http://localhost:${PORT}/shot`, () => findBrowser(setti
     export(objs, name, o) { const l = pictures.used(objs, o), f = mapName(name) + '_textures.zip'; if (!l.length) throw new Bad('This map uses no textures yet.'); if (existsSync(join(MAPS, f))) throw new Bad(`${f} exists already. Move it away or rename it first.`, 409); const b = pictures.pack(l, o.pak); writeFileSync(join(MAPS, f), b, { flag: 'wx' }); return { file: join(MAPS, f), size: b.length, list: l }; },
     import(name) { const f = inDir(MAPS, name); if (!/\.zip$/i.test(f) || !existsSync(f)) throw new Bad('There is no such .zip in the map folder.', 404); if (statSync(f).size > 512 << 20) throw new Bad('The file is too large.'); const r = pictures.take(name, readFileSync(f)); return { done: r.done, left: [...r.left, ...r.later.map(x => `${x.name.replace(/\.png$/, '')}: save it as PNG`)] }; },
   },
+  models: {
+    export(model, pak, name) { const n = mapName(name || model.replace(/^.*\/|\.tik.*$/gi, '')), f = join(MAPS, n + '.glb'); if (existsSync(f)) throw new Bad(`${n}.glb exists already. Choose another "name".`, 409); const x = own3d.export(model, pak); if (!x) throw new Bad('The game has no such model.', 404); writeFileSync(f, x.data, { flag: 'wx' }); return { file: f, size: x.data.length, units: x.size, triangles: x.triangles, pictures: x.pictures }; },
+    async take(name, as, how, keep, over) { const f = inDir(MAPS, name); if (!/\.glb$/i.test(f) || !existsSync(f)) throw new Bad('There is no such .glb in the map folder.', 404); if (statSync(f).size > 256 << 20) throw new Bad('The file is too large.'); try { const r = await own3d.take(as, readFileSync(f), how, keep, over); if (keep && !r.wrong.length) other3d(); return r; } catch (e) { throw new Bad((e as Error).message); } },
+    mine: m => own3d.reports.find(r => r.model === m.toLowerCase()) || null
+  },
   prefabs: { list: () => kept.list(), read: n => kept.read(n), save: (n, t) => kept.save(n, t) },
   source(p, backup) { const f = inDir(backup ? AUTO : SOURCES, p); if (!/\.map$/i.test(f) || !existsSync(f)) throw new Bad('There is no such map. list_maps shows them.', 404); return latin1(readFileSync(f)); },
   compiled(p, path) { const x = p ? game.paks.find(q => q.name === p) : null, e = x?.files.get(path.toLowerCase()), f = p ? '' : inDir(join(root, 'main/maps'), path.replace(/^maps\//i, '')); if (!/\.bsp$/i.test(path) || (p ? !e : !existsSync(f))) throw new Bad('There is no such compiled map. list_maps shows them.', 404); const pak = x && !x.stock ? p : ''; return { ...openBsp(e ? readEntry(e) : readFileSync(f), pak), pak }; },
 }, { port: PORT, version: release?.version || 'dev', on: () => settings().claude === true, keep, browser: () => findBrowser(settings().browser).hint, stop: () => stopJob() });
+/** Own models have changed: whoever keeps a list or a model has to look again. */
+function other3d() { classes = null; renew(); shots.close(); }
 /* ---- requests ---- */
 async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
   const g = (k: string) => u.searchParams.get(k) || '', post = q.method === 'POST' || q.method === 'PUT', k = u.pathname.slice(5); r.setHeader('cache-control', 'no-store');
@@ -182,6 +194,12 @@ async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     case 'POST prefabpic': kept.keepPicture(g('name'), await readBody(q)); return json(r, { ok: true });
     case 'POST prefabgone': kept.remove(g('name')); return json(r, { ok: true });
     case 'GET textures': return json(r, assets.names());
+    case 'GET models': return json(r, { models: own3d.reports });
+    case 'POST models/import': { const b = await readBody(q, 256 << 20), name = g('name'); try { const x = await own3d.take(name, b, howOf(k => g(k)), g('keep') === '1', g('over') === '1'); if (g('keep') === '1' && !x.wrong.length) other3d(); return json(r, x); } catch (e) { throw new Bad((e as Error).message); } }
+    case 'GET models/source': { const b = own3d.source(g('name')); if (!b) throw new Bad('There is no such model.', 404); return bytes(r, b); }
+    case 'GET models/export': { const x = own3d.export(g('model'), g('pak')); if (!x) throw new Bad('The game has no such model.', 404); return bytes(r, x.data); }
+    case 'GET models/pk3': if (!own3d.count) throw new Bad('There are no models of your own yet.', 404); return bytes(r, own3d.pk3());
+    case 'POST models/remove': try { own3d.remove(g('name')); other3d(); } catch (e) { throw new Bad((e as Error).message); } return json(r, { models: own3d.reports });
     case 'GET pictures': return json(r, { count: pictures.count });
     case 'POST pictures/export': { const l = pictures.used(parseMap((await readBody(q)).toString('latin1')).objs, { models: g('models') === '1', pak: g('pak') }); if (!l.length) throw new Bad('This map uses no textures yet.'); return bytes(r, pictures.pack(l, g('pak'))); }
     case 'POST pictures/import': { const b = await readBody(q, 2 ** 30); try { return json(r, { ...pictures.take(g('name'), b, true), count: pictures.count }); } catch (e) { throw new Bad((e as Error).message); } }

@@ -19,4 +19,4 @@ export class Thumbs {
     this.scene.add(g); this.ren.render(this.scene, cam); this.scene.remove(g); const out = document.createElement('canvas'); out.width = out.height = SIZE; out.getContext('2d')!.drawImage(this.ren.domElement, 0, 0); for (const q of g.children) (q as THREE.Mesh).geometry.dispose(); return out;
   }
 }
-export { CHAPTERS, nice } from '../core/chapters.ts';
+export { ALL, chapterOf, nice } from '../core/chapters.ts';

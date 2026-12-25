@@ -3,18 +3,24 @@ import { DRIVES } from '../src/core/vehicles.ts';
 import { parseShaders, clean, type Shader } from '../src/core/shader.ts';
 import { parseTik, expandTik, readSkd, joinModels, hang, looksOf, type Bone, type ModelMesh } from '../src/core/model.ts';
 import { parseMap, type Brush, type Face } from '../src/core/map.ts';
-import { Game, readEntry } from './paks.ts';
+import { Game, readEntry, type Pak } from './paks.ts';
+import type { V3 } from '../src/core/vec.ts';
 export interface TexInfo { path: string | null; w: number; h: number; mask: boolean; blend: string; trans: number; two: boolean; parms: string[]; pak: string; sun?: number[]; glow?: number[]; turn?: 'halo' | 'sprite' }
 import { ENTITIES } from './entities.ts';
-export interface EntClass { name: string; color: [number, number, number]; min?: number[]; max?: number[]; flags: string[]; doc: string; model?: string }
+export interface EntClass { name: string; color: [number, number, number]; min?: number[]; max?: number[]; flags: string[]; doc: string; model?: string; /** Brought in by the user. */ own?: boolean }
 const EXT = ['.tga', '.jpg', '.jpeg'];
 export class Assets {
   game: Game; byPak = new Map<string, Map<string, Shader>>(); all = new Map<string, { sh: Shader; pak: string }>(); private models = new Map<string, ModelMesh | null>(); private sizes = new Map<string, [number, number]>();
   constructor(game: Game) {
     this.game = game;
-    for (const p of game.paks) { const m = new Map<string, Shader>(); for (const [k, e] of p.files) if (/^scripts\/[^/]+\.shader$/.test(k)) { try { for (const s of parseShaders(readEntry(e).toString('latin1'), true)) if (!m.has(s.name)) m.set(s.name, s); } catch (x) { console.warn(`${p.name}: ${e.name}: ${(x as Error).message}`); } } this.byPak.set(p.name, m); }
-    for (const p of [...game.paks].sort((a, b) => Number(a.stock) - Number(b.stock))) for (const [k, sh] of this.byPak.get(p.name)!) this.all.set(k, { sh, pak: p.name });
+    for (const p of game.paks) this.scripts(p); this.join();
   }
+  private scripts(p: Pak) { const m = new Map<string, Shader>(); for (const [k, e] of p.files) if (/^scripts\/[^/]+\.shader$/.test(k)) { try { for (const s of parseShaders(readEntry(e).toString('latin1'), true)) if (!m.has(s.name)) m.set(s.name, s); } catch (x) { console.warn(`${p.name}: ${e.name}: ${(x as Error).message}`); } } this.byPak.set(p.name, m); }
+  private join() { this.all.clear(); for (const p of [...this.game.paks].sort((a, b) => Number(a.stock) - Number(b.stock))) for (const [k, sh] of this.byPak.get(p.name) || []) this.all.set(k, { sh, pak: p.name }); }
+  /** The files of a pak of the editor's own are others now. */
+  changed(p: Pak) { this.scripts(p); this.join(); this.models.clear(); this.sizes.clear(); }
+  /** Where a model has places to hold on to: the muzzle of a gun, the seat of a jeep. In the units of its file. */
+  tags(name: string, prefer = ''): { name: string; p: V3 }[] { const k = ('models/' + looksOf(name)[0].replace(/^models\//i, '')).replace(/\/+/g, '/'), text = (n: string) => this.game.read(n, prefer)?.toString('latin1') ?? null, t = text(k), out: { name: string; p: V3 }[] = []; if (!t) return out; try { const tik = parseTik(expandTik(t, text)), skc = tik.anim ? this.game.read(tik.anim, prefer) : null; for (const f of tik.parts) { const b = this.game.read(f.replace(/\.skb$/i, '.skd'), prefer); if (b) readSkd(b, skc, tik, (n, x) => { if (/^tag_/.test(n) && !out.some(o => o.name === n)) out.push({ name: n, p: x.p }); }); } } catch { /* then without */ } return out; }
   shader(name: string, prefer = '') { const k = clean(name), own = prefer && this.byPak.get(prefer)?.get(k); return own ? { sh: own, pak: prefer } : this.all.get(k); }
   image(name: string, prefer = '') { const k = clean(name); for (const e of EXT) { const f = this.game.find(k + e, prefer); if (f) return f; } return undefined; }
   /** After a file has changed. */
@@ -57,8 +63,9 @@ export class Assets {
   props(name: string, prefer = ''): { faces: Face[] }[] | null { const b = this.game.read(('models/' + name.replace(/^models\//i, '')).replace(/\/+/g, '/').replace(/\.tik$/i, '.map'), prefer); if (!b) return null; try { return parseMap(b.toString('latin1')).objs.filter(o => o.t === 'brush') as Brush[]; } catch { return null; } }
   classes(): EntClass[] {
     const out = new Map<string, EntClass>(), scan = (s: string, model?: string) => { for (const m of s.matchAll(/\/\*QUAKED\s+(\S+)\s*\(([^)]*)\)\s*(\?|\(([^)]*)\)\s*\(([^)]*)\))?([^\n]*)\n?([\s\S]*?)\*\//g)) { const v = (t?: string) => t?.trim().split(/\s+/).map(Number); if (!out.has(m[1])) out.set(m[1], { name: m[1], color: (v(m[2]) as [number, number, number]) || [1, 0, 1], min: v(m[4]), max: v(m[5]), flags: m[6].trim().split(/\s+/).filter(Boolean), doc: m[7].replace(/\*{5,}.*/, '').trim(), model }); } };
-    for (const p of [...this.game.paks].reverse()) if (p.stock || p.name === 'entdefs.pk3') for (const [k, e] of p.files) { if (p.name === 'entdefs.pk3' && k.endsWith('.cpp')) scan(readEntry(e).toString('latin1')); else if (/^models\/.*\.tik$/.test(k)) scan(readEntry(e).toString('latin1'), e.name.replace(/^models\//i, '')); }
+    for (const p of [...this.game.paks].reverse()) if (p.stock || p.name === 'entdefs.pk3' || p.name === 'mohedit_models') for (const [k, e] of p.files) { if (p.name === 'entdefs.pk3' && k.endsWith('.cpp')) scan(readEntry(e).toString('latin1')); else if (/^models\/.*\.tik$/.test(k)) scan(readEntry(e).toString('latin1'), e.name.replace(/^models\//i, '')); }
     for (const c of ENTITIES) if (!out.has(c.name)) out.set(c.name, c);
+    for (const c of out.values()) if (c.model && this.game.find('models/' + c.model)?.pak.name === 'mohedit_models') c.own = true;
     return [...out.values()].sort((a, b) => a.name < b.name ? -1 : 1);
   }
 }

@@ -110,6 +110,21 @@ old textures there, set `r_ext_compressed_textures 0`. The sky is not included. 
 
 New versions of the game's textures are still based on EA's pictures, so think twice before you share them.
 
+## Your own models
+
+**Menu > Models** takes models out of the game and brings new ones in, as `.glb` files that Blender and most other 3D programs know.
+
+- **Take one out:** select a thing in the map and press **Save as .glb**.
+- **Bring one in:** choose a `.glb`, say which way it looks and how high it is. The editor converts it, simplifies it if it has too many
+  triangles, and shows what came out before you keep it. A model of 20,000 triangles usually still looks good with 6,000, the size of the
+  largest vehicles in the game.
+- **Use it:** it stands under **Entity > My models**, or takes the place of the selected thing. Players walk through placed models, so the
+  editor can put invisible blocks around it.
+
+It works for things that stand still: furniture, props, parked vehicles. Skeletons and animations are left out. Every model gets a name of
+its own, the game's files stay as they are, and an exported map takes its models along. Claude and Codex can do all of this too
+(`export_model`, `validate_model`, `import_model`, `replace_model`), with files in your map folder.
+
 ## Good to know
 
 - The programs are not signed, so Windows or your virus scanner may ask before running them. If the map compiler `mohmap` is blocked, the

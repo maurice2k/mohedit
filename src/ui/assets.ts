@@ -17,13 +17,15 @@ export class Assets {
   async need(names: Iterable<string>, full = false) { const n = [...new Set([...names].map(see))].filter(x => !this.info.has((full ? '*' : '') + x)); if (!n.length) return; const r: Record<string, TexInfo> = await (await post('tex', JSON.stringify({ names: n, pak: this.pak, full }))).json(); for (const k in r) this.info.set((full ? '*' : '') + k, r[k]); }
   async needModels(names: Iterable<string>) { const n = [...new Set(names)].filter(x => !this.models.has(x)); await Promise.all(n.map(async m => { this.models.set(m, null); const r = await getJson<ModelMesh | null>('model?' + q({ name: m, pak: this.pak })).catch(() => null); this.models.set(m, r); if (r) await this.need(r.surfaces.map(s => s.shader), true); })); }
   helper(t: string) { return helper(t) || !!this.info.get(see(t))?.parms.includes('sky'); }
+  /** Surfaces of models that are drawn elsewhere, like halos, or not at all. */
+  apart(shader: string) { const i = this.info.get('*' + see(shader)); return !!i?.turn || !!i?.none; }
   size(t: string): [number, number] { const i = this.info.get(see(t)); return i ? [i.w, i.h] : [64, 64]; }
   get loading() { return this.active + this.queue.length > 0; }
   private run() { while (this.active < 8 && this.queue.length) { this.active++; this.queue.shift()!().catch(() => {}).finally(() => { this.active--; this.redraw(); this.run(); }); } }
   /** `key` starts with * for model shaders. */
   mat(key: string, two = false): THREE.MeshLambertMaterial {
     const id = key + (two ? '|2' : ''); let m = this.mats.get(id); if (m) return m; const t = this.info.get(key), h = this.helper(key), glass = t?.blend === 'blend' || t?.blend === 'add' || t?.blend === 'filter';
-    m = new THREE.MeshLambertMaterial({ color: '#8d8a80', side: two || t?.two ? THREE.DoubleSide : THREE.FrontSide, transparent: h || glass, opacity: h ? 0.35 : 1, alphaTest: t?.mask ? 0.5 : 0, depthWrite: !(h || glass), blending: t?.blend === 'add' ? THREE.AdditiveBlending : t?.blend === 'filter' ? THREE.MultiplyBlending : THREE.NormalBlending }); this.mats.set(id, m); const mat = m;
+    m = new THREE.MeshLambertMaterial({ color: '#8d8a80', side: two || t?.two ? THREE.DoubleSide : THREE.FrontSide, transparent: h || glass, opacity: h ? 0.35 : 1, alphaTest: t?.mask ? 0.5 : 0, depthWrite: !(h || glass), blending: t?.blend === 'add' ? THREE.AdditiveBlending : t?.blend === 'filter' ? THREE.MultiplyBlending : THREE.NormalBlending }); this.mats.set(id, m); const mat = m; if (t?.none) m.visible = false;
     if (key === 'common/caulk') m.color.set('#57544b'); else if (t?.path) { const p = t.path; this.queue.push(async () => { const i = await image(p, t.pak); this.average.set(key, mean(i.data)); const x = new THREE.DataTexture(i.data, i.w, i.h, THREE.RGBAFormat); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.colorSpace = THREE.SRGBColorSpace; x.magFilter = THREE.LinearFilter; x.minFilter = THREE.LinearMipmapLinearFilter; x.generateMipmaps = true; x.anisotropy = 8; x.needsUpdate = true; mat.map = x; mat.color.set('#ffffff'); mat.needsUpdate = true; }); this.run(); }
     return m;
   }

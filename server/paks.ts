@@ -4,7 +4,7 @@ import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 interface Entry { pak: Pak; /** A loose file instead of one in the pak. */ file?: string; name: string; method: number; csize: number; size: number; at: number }
 export interface Pak { name: string; path: string; fd: number; stock: boolean; files: Map<string, Entry> }
-function openPak(path: string, name: string): Pak {
+export function openPak(path: string, name: string): Pak {
   const fd = openSync(path, 'r'), size = fstatSync(fd).size, pak: Pak = { name, path, fd, stock: /^pak\d+[a-z]*\.pk3$/i.test(name), files: new Map() }, n = Math.min(size, 65557), tail = Buffer.alloc(n); readSync(fd, tail, 0, n, size - n);
   let e = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (e < 0) return pak; const len = tail.readUInt32LE(e + 12), off = tail.readUInt32LE(e + 16), dir = Buffer.alloc(len); readSync(fd, dir, 0, len, off);
   for (let o = 0; o + 46 <= len && dir.readUInt32LE(o) === 0x02014b50;) { const nl = dir.readUInt16LE(o + 28), f = dir.toString('latin1', o + 46, o + 46 + nl).replace(/\\/g, '/'); if (!f.endsWith('/')) pak.files.set(f.toLowerCase(), { pak, name: f, method: dir.readUInt16LE(o + 10), csize: dir.readUInt32LE(o + 20), size: dir.readUInt32LE(o + 24), at: dir.readUInt32LE(o + 42) }); o += 46 + nl + dir.readUInt16LE(o + 30) + dir.readUInt16LE(o + 32); }

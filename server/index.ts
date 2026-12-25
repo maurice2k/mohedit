@@ -27,6 +27,7 @@ import { findMohmap, geometryStep, lightSteps, runMohmap, saysWhich, leakPath, p
 import { expandTik, parseTik } from '../src/core/model.ts';
 import { NEW, Textures } from './textures.ts';
 import { FRONTS, Models } from './models.ts';
+import { Packs } from './packs.ts';
 import { renew } from './mcp-tools.ts';
 import type { Front, How } from '../src/core/remodel.ts';
 
@@ -36,7 +37,7 @@ for (const d of [MAPS, AUTO, join(BUILD, 'main/maps'), join(USER, 'main/maps/edi
 const kept = prefabs(MAPS), own = () => listDir(MAPS, /\.map$/i).filter(f => !f.path.startsWith(FOLDER));
 const t0 = Date.now(), game = new Game(root), assets = new Assets(game); console.log(`${game.paks.length} paks, ${assets.all.size} shaders read in ${Date.now() - t0} ms`);
 let classes: ReturnType<Assets['classes']> | null = null;
-const pictures = new Textures(assets, join(DATA, 'textures'), join(USER, 'main/zzz_mohedit_textures.pk3')), own3d = new Models(assets, join(DATA, 'models'), join(USER, 'main/zzz_mohedit_models.pk3'));
+const pictures = new Textures(assets, join(DATA, 'textures'), join(USER, 'main/zzz_mohedit_textures.pk3')), own3d = new Models(assets, join(DATA, 'models'), join(USER, 'main/zzz_mohedit_models.pk3')), packs = new Packs(assets, join(DATA, 'packs'));
 
 /** How a model is to be taken over, from words. */
 function howOf(g: (k: string) => string): How { const n = (k: string, lo: number, hi: number) => { const t = g(k); if (!t) return undefined; const v = Number(t); if (!(v >= lo && v <= hi)) throw new Error(`${k} must be between ${lo} and ${hi}.`); return v; }, front = g('front') || '+z'; if (!FRONTS.includes(front as Front)) throw new Error('front must be +z, -z, +x or -x.'); return { front: front as Front, scale: n('scale', 1e-5, 1e5), height: n('height', 1, 4096), keep: g('origin') === 'keep', triangles: n('triangles', 4, 100000) }; }
@@ -57,7 +58,7 @@ function openBsp(b: Uint8Array, pak = '') {
 /* ---- ROOMS: the open maps, see docs/LIVE.md. Tabs come in through /live, Claude through server/mcp.ts. ---- */
 const rooms = new MapRooms({ maps: MAPS, work: join(DATA, 'projects'), mapName, moved: (a, b) => scripts.moved(a, b) });
 const scripts: Scripts = new Scripts({ rooms, maps: MAPS, work: join(DATA, 'projects'), backups: AUTO, built: join(USER, 'main/maps/editor'), game, list: join(DATA, 'scripts.json') }), media = new Media(game), part = (p: string): Part => p === 'pre' ? 'pre' : 'main';
-const hist = history({ rooms, work: join(DATA, 'projects'), built: join(USER, 'main/maps/editor'), game, assets, openBsp, mapName, scripts, models: l => own3d.filesOf(l), Bad });
+const hist = history({ rooms, work: join(DATA, 'projects'), built: join(USER, 'main/maps/editor'), game, assets, openBsp, mapName, scripts, models: l => own3d.filesOf(l), pack: (n, b) => { const p = packs.add(n, b).name; classes = null; renew(); return p; }, Bad });
 /* ---- compiling and playing ---- */
 interface Job { proc: ChildProcess | null; name: string; stop: boolean }
 let job: Job | null = null;
@@ -127,12 +128,15 @@ async function play(name: string, dm: boolean, at: string, key = '') {
   const exe = gameExe(root), bsp = join(USER, 'main/maps/editor', name + '.bsp'); if (!exe || !existsSync(exe)) throw new Bad(exe ? `The game was not found at ${exe}.` : 'No game program was found in the game folder. Set "exe" in ' + join(DATA, 'settings.json') + '.'); if (!existsSync(bsp)) throw new Bad('Compile the map first.'); if (runner.running) throw new Bad('The game is already running.', 409); ready(name);
   const cfg = join(homedir(), 'Library/Application Support/MOHAARecomp/main/configs'), mine = join(USER, 'main/configs'); if (existsSync(cfg) && !existsSync(mine)) cpSync(cfg, mine, { recursive: true });
   const port = !/\.exe$/i.test(exe) || /recomp/i.test(exe), dir = process.env.MOHAA_DIR || root;
-  await runner.start({ exe, root: port && (pictures.count || own3d.count) && !WIN ? linked(dir) : dir, user: USER, plain: pictures.count + own3d.count > 0, ...(/\.exe$/i.test(exe) && process.platform !== 'win32' ? { wine: { path: WINE, prefix: PREFIX, name: win } } : {}) }, name, dm, at ? placeIn(at) : null);
+  /* The textures of a map from elsewhere: only while that map is played, because such packages may change what other maps look like. */
+  const own = key ? packs.file(rooms.at(key).pak) : null, there = join(USER, 'main', PACK); rmSync(there, { force: true }); if (own) link(own, there);
+  await runner.start({ exe, root: port && (pictures.count || own3d.count || own) && !WIN ? linked(dir) : dir, user: USER, plain: pictures.count + own3d.count > 0 || !!own, ...(/\.exe$/i.test(exe) && process.platform !== 'win32' ? { wine: { path: WINE, prefix: PREFIX, name: win } } : {}) }, name, dm, at ? placeIn(at) : null);
 }
+const PACK = 'zzy_mohedit_map.pk3';
 /** The Mac version lists .pk3 files only in the game's folder. With new textures or models it gets a folder of links to the game's files and to them. */
 function linked(dir: string): string {
   const to = join(DATA, 'play'); mkdirSync(join(to, 'main'), { recursive: true }); for (const d of [to, join(to, 'main')]) for (const f of readdirSync(d)) if (lstatSync(join(d, f)).isSymbolicLink()) unlinkSync(join(d, f));
-  for (const [a, b] of [[dir, to], [join(dir, 'main'), join(to, 'main')]]) for (const f of readdirSync(a)) if (!existsSync(join(b, f)) && f !== 'main') symlinkSync(join(a, f), join(b, f)); for (const n of ['models', 'textures']) { const f = join(USER, `main/zzz_mohedit_${n}.pk3`); if (existsSync(f)) symlinkSync(f, join(to, `main/zzzzzzzzzzzzzzzzzzzz_mohedit_${n}.pk3`)); } return to;
+  for (const [a, b] of [[dir, to], [join(dir, 'main'), join(to, 'main')]]) for (const f of readdirSync(a)) if (!existsSync(join(b, f)) && f !== 'main') symlinkSync(join(a, f), join(b, f)); for (const n of [PACK, 'zzz_mohedit_models.pk3', 'zzz_mohedit_textures.pk3']) { const f = join(USER, 'main', n); if (existsSync(f)) symlinkSync(f, join(to, 'main/zzzzzzzzzzzzzzzzz' + n)); } return to;
 }
 /** The game writes a list of slow files for its loading bar and crashes on its own empty list, which small maps produce. One entry prevents that. */
 function ready(name: string) { const slow = 'ntextures/mohmenu/black.tga'; writeFileSync(join(USER, 'main/maps/editor', name + '.min'), `3\n1 ${slow.length + 1}\n${slow}\n1\n`); }
@@ -167,7 +171,7 @@ function other3d() { classes = null; renew(); shots.close(); }
 async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
   const g = (k: string) => u.searchParams.get(k) || '', post = q.method === 'POST' || q.method === 'PUT', k = u.pathname.slice(5); r.setHeader('cache-control', 'no-store');
   if (post && q.headers['x-editor'] !== '1') throw new Bad('Refused', 403);
-  if (k.startsWith('hist/')) { const v = await hist.handle(`${post ? 'POST' : 'GET'} ${k.slice(5)}`, () => readBody(q)); return Buffer.isBuffer(v) ? bytes(r, v) : json(r, v); }
+  if (k.startsWith('hist/')) { const v = await hist.handle(`${post ? 'POST' : 'GET'} ${k.slice(5)}`, () => readBody(q, k === 'hist/import' ? 1 << 30 : undefined), g('name')); return Buffer.isBuffer(v) ? bytes(r, v) : json(r, v); }
   switch (`${post ? 'POST' : 'GET'} ${k}`) {
     case 'GET list': return json(r, { maps: own(), sources: listDir(SOURCES, /\.map$/i), autosave: listDir(AUTO, /\.map$/i), work: hist.list(), rooms: rooms.list(), compiled: [...listDir(join(root, 'main/maps'), /\.bsp$/i).map(f => ({ pak: '', path: 'maps/' + f.path, size: f.size })), ...game.paks.flatMap(p => [...p.files.values()].filter(e => /\.bsp$/i.test(e.name)).map(e => ({ pak: p.name, path: e.name, size: e.size, stock: p.stock })))] });
     case 'GET map': { const d = { maps: MAPS, sources: SOURCES, autosave: AUTO }[g('from')]; if (!d) throw new Bad('Unknown folder'); const f = inDir(d, g('path')); if (!/\.map$/i.test(f) || !existsSync(f)) throw new Bad('No such map', 404); return bytes(r, readFileSync(f)); }

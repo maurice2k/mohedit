@@ -8,7 +8,7 @@ Then press **Compile and play** and walk through your map in the game a few seco
 
 ![A cottage with a yard, open in the editor](docs/images/house.jpg)
 
-- **Opens every kind of map file:** finished maps (`.bsp`), map packages (`.pk3`) and map sources (`.map`)
+- **Opens every kind of map file:** finished maps (`.bsp`), map packages (`.pk3`, with their own textures and models) and map sources (`.map`)
 - **Builds like a drawing program:** draw a house, drag in doors and windows, turn and reshape anything
 - **Makes round things too:** pipes, arches, vaults and spheres, which you can bend, thicken and pull into shape
 - **Lays garden walls stone by stone:** draw a line, choose the kind of wall and stone, add gates and collapsed spots

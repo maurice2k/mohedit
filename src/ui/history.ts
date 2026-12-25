@@ -15,7 +15,7 @@ const KEY = 'history', ask = async <T>(path: string, v: unknown): Promise<T> => 
 /** The map this tab had open before it was loaded again. */
 export const lastKey = () => { try { return sessionStorage.getItem(KEY) || ''; } catch { return ''; } };
 const remember = (k: string) => { try { if (k) sessionStorage.setItem(KEY, k); else sessionStorage.removeItem(KEY); } catch { /* private window */ } };
-export const importFile = async (b: Uint8Array) => (await post('hist/import', b as BodyInit)).json() as Promise<{ key: string; note: string } | { bsp: { text: string; notes: string[]; stats: Record<string, number> }; name: string; note: string; key?: undefined }>;
+export const importFile = async (b: Uint8Array, name: string) => (await post('hist/import?name=' + encodeURIComponent(name), b as BodyInit)).json() as Promise<{ key: string; note: string } | { /** The package is kept, and the map is in it. */ pak: string; path: string; name: string; note: string; key?: undefined; bsp?: undefined } | { bsp: { text: string; notes: string[]; stats: Record<string, number> }; name: string; note: string; key?: undefined }>;
 
 export class History {
   sync: Sync; private ed: Editor; private line: Line; /** What came after the first state while the editor still loads. */ private wait: ToTab[] | null = null; /** The state is on its way again, so single changes mean nothing. */ private lost = false;

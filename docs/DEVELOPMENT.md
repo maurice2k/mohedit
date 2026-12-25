@@ -169,6 +169,9 @@ which the stones are laid, always the same ones for the same numbers. `// @stone
 of wall gives the shapes; the textures of `stone`, `cap` and `joint` show plain rock, and only `side` a whole painted wall. At a corner the rows
 take turns, so that they interlock; flat bends and plain pieces are mitred.
 
+A `.pk3` opened from a file (`server/packs.ts`) is kept whole in `packs/` of the data folder and joins the list of the game's files. The game
+gets it as `zzy_mohedit_map.pk3`, only while a map from it is played.
+
 Own models (`server/models.ts`, Menu > Models) go the same way: `src/core/glb.ts` reads the file, `src/core/remodel.ts` turns axes and size,
 puts plain colours on one chart and simplifies with meshoptimizer, `src/core/skd.ts` writes `.skd`, `.skc` and `.tik`. They are kept in `models/`
 of the data folder and packed into `user/main/zzz_mohedit_models.pk3`. No surface of the game has more than 990 points and no model more than 24 surfaces,

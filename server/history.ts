@@ -13,7 +13,7 @@ import { readZip, writeZip } from './zip.ts';
 import type { Obj } from '../src/core/map.ts';
 import { brushesOf, doorsOf } from '../src/core/building.ts';
 
-export interface Around { rooms: MapRooms; work: string; /** Where our compiled maps are. */ built: string; game: Game; assets: Assets; openBsp: (b: Uint8Array) => unknown; mapName: (n: string | null) => string; /** The scripts that belong to a map. */ scripts: Scripts; /** The files of the user's own models among these. */ models(l: Iterable<string>): { name: string; data: Uint8Array }[]; Bad: new (m: string, code?: number) => Error }
+export interface Around { rooms: MapRooms; work: string; /** Where our compiled maps are. */ built: string; game: Game; assets: Assets; openBsp: (b: Uint8Array) => unknown; mapName: (n: string | null) => string; /** The scripts that belong to a map. */ scripts: Scripts; /** The files of the user's own models among these. */ models(l: Iterable<string>): { name: string; data: Uint8Array }[]; /** Keeps a .pk3 with all its files and says under which name. */ pack(name: string, b: Uint8Array): string; Bad: new (m: string, code?: number) => Error }
 const sum = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 /** The game writes a list of slow files for its loading bar and crashes on its own empty one. One entry prevents that. */
 const minFile = () => { const slow = 'ntextures/mohmenu/black.tga'; return Buffer.from(`3\n1 ${slow.length + 1}\n${slow}\n1\n`); };
@@ -41,15 +41,16 @@ export function history(x: Around) {
     if (mode === 'full' || mode === 'openings') { const tmp = join(x.work, `share-${randomUUID()}.tmp`); try { p.share(tmp, n, mode); files.push({ name: base + '.mohedit', data: readFileSync(tmp) }); } finally { rmSync(tmp, { force: true }); } } else if (mode !== 'none') throw new Bad('Unknown choice'); return writeZip(files);
   }
   const read = (b: Buffer) => { try { return x.openBsp(b); } catch (e) { throw new Bad(e instanceof RangeError ? 'The compiled map in this .pk3 is damaged.' : (e as Error).message); } };
-  function imported(b: Buffer) {
+  function imported(b: Buffer, file: string) {
+    let pak = '';
     let data = b, bsp: Buffer | null = null, more = 0; if (b.length > 30 && b.readUInt32LE(0) === 0x04034b50) { const l = readZip(b).filter(e => /^maps\//i.test(e.name)), h = l.filter(e => /\.mohedit$/i.test(e.name)), m = l.filter(e => /\.bsp$/i.test(e.name)); if (h.length) { data = h[0].read(); more = h.length - 1; } else if (m.length) { bsp = m[0].read(); more = m.length - 1; } else throw new Bad('There is no map in this .pk3.');
-      const from = (h[0] || m[0]).name.replace(/\.\w+$/, '').toLowerCase(), scr = (end: string) => readZip(b).find(e => e.name.toLowerCase() === from + end)?.read(), scripts = { main: scr('.scr'), pre: scr('_precache.scr') }; const extra = more ? ` It holds ${more} more map${more > 1 ? 's' : ''}; this is the first.` : ''; if (bsp) return { bsp: read(bsp), name: m[0].name.replace(/^.*\//, '').replace(/\.bsp$/i, ''), note: 'It has no history, so the compiled map was turned back into brushes.' + (scripts.main ? ' Its script was not taken over.' : '') + extra }; const r = take(data, extra); x.scripts.adopt(r.key, scripts); return r; }
+      const from = (h[0] || m[0]).name.replace(/\.\w+$/, '').toLowerCase(), scr = (end: string) => readZip(b).find(e => e.name.toLowerCase() === from + end)?.read(), scripts = { main: scr('.scr'), pre: scr('_precache.scr') }; const extra = more ? ` It holds ${more} more map${more > 1 ? 's' : ''}; this is the first.` : ''; if (readZip(b).some(e => /^(textures|models|scripts|env|sound|ubersound|gfx)\//i.test(e.name))) try { pak = x.pack(file || m[0]?.name || 'map', b); } catch (e) { throw new Bad((e as Error).message); } if (bsp && pak) return { pak, path: m[0].name, name: m[0].name.replace(/^.*\//, '').replace(/\.bsp$/i, ''), note: 'It has no history, so the compiled map was turned back into brushes. Its textures and models came along.' + (scripts.main ? ' Its script was not taken over.' : '') + extra }; if (bsp) return { bsp: read(bsp), name: m[0].name.replace(/^.*\//, '').replace(/\.bsp$/i, ''), note: 'It has no history, so the compiled map was turned back into brushes.' + (scripts.main ? ' Its script was not taken over.' : '') + extra }; const r = take(data, extra, pak); x.scripts.adopt(r.key, scripts); return r; }
     return take(data, '');
   }
-  function take(data: Uint8Array, extra: string) { const tmp = join(x.work, `opening-${randomUUID()}.tmp`), p = adopt(data, tmp), name = p.meta.name, n = p.steps.size - 1; if (p.meta.pak && !x.game.paks.some(q => q.name === p.meta.pak)) p.set({ pak: '' }); p.close(); let key = `w:${name}~${stamp()}`; for (let i = 2; existsSync(x.rooms.fileOf(key)); i++) key = `w:${name}~${stamp()}-${i}`; renameSync(tmp, x.rooms.fileOf(key)); return { key, note: (n ? `Opened with its history of ${n} step${n > 1 ? 's' : ''}.` : 'Opened. It came without earlier steps.') + extra }; }
+  function take(data: Uint8Array, extra: string, pak = '') { const tmp = join(x.work, `opening-${randomUUID()}.tmp`), p = adopt(data, tmp), name = p.meta.name, n = p.steps.size - 1; if (pak) p.set({ pak }); else if (p.meta.pak && !x.game.paks.some(q => q.name === p.meta.pak)) p.set({ pak: '' }); p.close(); let key = `w:${name}~${stamp()}`; for (let i = 2; existsSync(x.rooms.fileOf(key)); i++) key = `w:${name}~${stamp()}-${i}`; renameSync(tmp, x.rooms.fileOf(key)); return { key, note: (n ? `Opened with its history of ${n} step${n > 1 ? 's' : ''}.` : 'Opened. It came without earlier steps.') + extra }; }
   return {
     list: () => listDir(x.work, /\.mohedit$/i).map(f => ({ ...f, path: f.path.replace(/\.mohedit$/i, '') })),
-    async handle(k: string, body: () => Promise<Buffer>): Promise<unknown> {
+    async handle(k: string, body: () => Promise<Buffer>, file = ''): Promise<unknown> {
       const js = async () => { const b = JSON.parse((await body()).toString('utf8')); return { b, r: x.rooms.at(String(b.key)) }; };
       try {
         switch (k) {
@@ -57,7 +58,7 @@ export function history(x: Around) {
           case 'POST compiled': { const { b, r } = await js(), f = bspOf(b.name); if (!existsSync(f)) throw new Bad('Compile the map first.'); r.compiled(b.step, b.quality, sum(readFileSync(f))); return { ok: true }; }
           case 'POST ready': { const { b, r } = await js(); return ready(r, b.name); }
           case 'POST export': { const { b, r } = await js(); return exported(r, b.name, b.mode, b.dir, !!b.anyway); }
-          case 'POST import': return imported(await body());
+          case 'POST import': return imported(await body(), file);
           default: throw new Bad('Not found', 404);
         }
       } catch (e) { if (e instanceof Bad) throw e; throw new Bad((e as Error).message); }

@@ -5,7 +5,7 @@ import { parseTik, expandTik, readSkd, joinModels, hang, looksOf, type Bone, typ
 import { parseMap, type Brush, type Face } from '../src/core/map.ts';
 import { Game, readEntry, type Pak } from './paks.ts';
 import type { V3 } from '../src/core/vec.ts';
-export interface TexInfo { path: string | null; w: number; h: number; mask: boolean; blend: string; trans: number; two: boolean; parms: string[]; pak: string; sun?: number[]; glow?: number[]; turn?: 'halo' | 'sprite' }
+export interface TexInfo { path: string | null; w: number; h: number; mask: boolean; blend: string; trans: number; two: boolean; parms: string[]; pak: string; sun?: number[]; glow?: number[]; turn?: 'halo' | 'sprite'; none?: boolean }
 import { ENTITIES } from './entities.ts';
 export interface EntClass { name: string; color: [number, number, number]; min?: number[]; max?: number[]; flags: string[]; doc: string; model?: string; /** Brought in by the user. */ own?: boolean }
 const EXT = ['.tga', '.jpg', '.jpeg'];
@@ -34,7 +34,7 @@ export class Assets {
   /** `texture` is the name as a .map has it, without textures/. Models pass their full shader name. */
   tex(name: string, prefer = '', full = false): TexInfo {
     const k = full ? name : 'textures/' + name, s = this.shader(k, prefer), sh = s?.sh, pf = prefer || (s && !this.game.paks.find(p => p.name === s.pak)?.stock ? s.pak : ''), show = [sh?.img, sh?.edit, k].find(n => n && this.image(n, pf)), ruler = [sh?.edit, k, sh?.img].find(n => n && this.image(n, pf)), f = show ? this.image(show, pf) : undefined, [w, h] = ruler ? this.size(ruler, pf) : [64, 64];
-    return { path: f ? f.name : null, w, h, mask: !!sh?.mask, blend: sh?.blend || '', trans: sh?.trans ?? 1, two: !!sh?.two, parms: sh?.parms || [], pak: f?.pak.name || '', ...(sh?.sun ? { sun: sh.sun } : {}), ...(sh?.glow ? { glow: sh.glow } : {}), ...(sh?.turn ? { turn: sh.turn } : {}) };
+    return { path: f ? f.name : null, w, h, mask: !!sh?.mask, blend: sh?.blend || '', trans: sh?.trans ?? 1, two: !!sh?.two, parms: sh?.parms || [], pak: f?.pak.name || '', ...(sh?.sun ? { sun: sh.sun } : {}), ...(sh?.glow ? { glow: sh.glow } : {}), ...(sh?.turn ? { turn: sh.turn } : {}), ...(sh?.none ? { none: true } : {}) };
   }
   /** The game's own list of what mappers call a weapon. */
   private guns: Map<string, string> | null = null;

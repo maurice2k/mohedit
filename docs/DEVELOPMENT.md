@@ -171,7 +171,8 @@ take turns, so that they interlock; flat bends and plain pieces are mitred.
 
 Own models (`server/models.ts`, Menu > Models) go the same way: `src/core/glb.ts` reads the file, `src/core/remodel.ts` turns axes and size,
 puts plain colours on one chart and simplifies with meshoptimizer, `src/core/skd.ts` writes `.skd`, `.skc` and `.tik`. They are kept in `models/`
-of the data folder and packed into `user/main/zzz_mohedit_models.pk3`. No surface of the game has more than 990 points, so ours stop at 900.
+of the data folder and packed into `user/main/zzz_mohedit_models.pk3`. No surface of the game has more than 990 points and no model more than 24 surfaces,
+so ours stop there: with 27 surfaces the game overwrites its own memory and crashes. The importer simplifies until a model fits.
 The files say "full detail at every distance"; EA's models drop points from afar. Light on them is baked per point, so shaders use `rgbGen static`.
 
 New textures (`server/textures.ts`, `server/png.ts`, Menu > Textures) are kept in `textures/` of the data folder and packed into

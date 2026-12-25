@@ -3,7 +3,9 @@ import type { V3 } from './vec.ts';
 /** `pos` in the units of the file. */
 export interface SkdSurface { name: string; shader: string; pos: number[]; nrm: number[]; uv: number[]; idx: number[] }
 /** EA's largest surface has 990 points and 1312 triangles. */
-export const POINTS = 900, SIDES = 1200, SCALE = 0.52;
+export const POINTS = 990, SIDES = 1300, SCALE = 0.52;
+/** EA's largest model has 24 surfaces. With 27 the game writes past the end of a list and crashes. */
+export const SURFACES = 24;
 /** Cuts a surface into pieces the game can hold. */
 export function pieces(s: SkdSurface): SkdSurface[] {
   const out: SkdSurface[] = []; let map = new Map<number, number>(), c: SkdSurface | null = null;

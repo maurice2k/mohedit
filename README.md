@@ -11,12 +11,14 @@ Then press **Compile and play** and walk through your map in the game a few seco
 - **Opens every kind of map file:** finished maps (`.bsp`), map packages (`.pk3`) and map sources (`.map`)
 - **Builds like a drawing program:** draw a house, drag in doors and windows, turn and reshape anything
 - **Makes round things too:** pipes, arches, vaults and spheres, which you can bend, thicken and pull into shape
+- **Lays garden walls stone by stone:** draw a line, choose the kind of wall and stone, add gates and collapsed spots
 - **Reuses what you have:** copy between maps, keep prefabs, replace a texture everywhere
 - **Edits the map script** (`.scr`), with sounds and poses to choose from lists
 - **Shapes landscapes:** raise hills, dig valleys, smooth and flatten the ground, or load it from a picture
 - **Shows the real light while you work:** sun, lamps, shadows and bounced light
 - **Compiles in seconds**, with its own map compiler
 - **Lets you renew the textures:** export all pictures of a map with a prompt for an image model, and load the new ones back in
+- **Takes your own 3D models:** a `.glb` from Blender becomes furniture, a prop or a parked vehicle, simplified for the game
 - **Never loses a step:** go back to any earlier state, even after closing the editor
 - **Lets an AI build with you:** Claude Code, Codex and others can work in your maps while you watch, or in another one meanwhile
 
@@ -25,7 +27,7 @@ Then press **Compile and play** and walk through your map in the game a few seco
 You need your own copy of the game. Nothing of it is included here.
 
 > **This is an early test version.** It is developed and tested on a Mac with Apple chip. On Windows and on Macs with Intel chip it has
-> hardly been tried, and Safari and Firefox are untested. Building with an AI and new textures are experimental. Keep copies of maps you care about, and
+> hardly been tried, and Safari and Firefox are untested. Building with an AI, new textures and own models are experimental. Keep copies of maps you care about, and
 > please [report what goes wrong](https://github.com/maurice2k/mohedit/issues).
 
 ## Install

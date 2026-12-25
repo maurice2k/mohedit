@@ -17,3 +17,13 @@ test('out as a zip and back in, with the game', needsGame, () => {
     assert.deepEqual(readZip(readFileSync(pak)).map(e => e.name), [bare[0].path + '.jpg']); assert.equal(new Textures(as, join(dir, 'new'), pak).count, 1); t.forget(); assert.equal(existsSync(pak), false); assert.equal(t.shown(before).pak, before.pak);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+test('a picture in a new folder is a new texture', needsGame, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mohedit-tex-')); try {
+    const as = new Assets(new Game(GAME)), t = new Textures(as, join(dir, 'new'), join(dir, 'user/new.pk3')), big = encodePng(pic(500, 250)), known = 'textures/misc_outside/fieldstone_wall';
+    const r = t.take('x.zip', writeZip([{ name: 'pictures/textures/zz_test/stone.png', data: big }, { name: 'pictures/textures/misc_outside/feildstone.png', data: big }, { name: `pictures/${known}.png`, data: big }]));
+    assert.deepEqual(r.done.map(d => [d.path, d.w, d.h, !!d.fresh]), [['textures/zz_test/stone', 512, 256, true], [known, ...sizeFor(as.size(known), [500, 250]), false]]); assert.equal(r.left.length, 1);
+    const i = as.tex('zz_test/stone'); assert.deepEqual([i.w, i.h], [512, 256]); assert.ok(t.read(t.shown(i).path!)); assert.ok(as.names().some(n => n[0] === 'zz_test/stone'));
+    t.forget(); assert.equal(t.count, 1); assert.ok(as.tex('zz_test/stone').path);
+    const again = new Assets(new Game(GAME)); new Textures(again, join(dir, 'new'), join(dir, 'user/new.pk3')); assert.equal(again.tex('zz_test/stone').w, 512);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

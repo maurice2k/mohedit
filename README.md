@@ -98,6 +98,10 @@ You see them right away, and in the game when you start it from the editor. They
 **Back to the originals** removes the new ones. **Save as .pk3** gives you a file for the game's `main` folder. If the game still shows some
 old textures there, set `r_ext_compressed_textures 0`. The sky is not included. Claude and Codex can do steps 1 and 3 too.
 
+**Entirely new textures** work the same way: put a picture into a folder the game does not have, such as
+`textures/myhouse/stone.png`, and load the `.zip`. The texture is then called `myhouse/stone`. When you export a map as
+`.pk3`, the new textures it uses go along.
+
 New versions of the game's textures are still based on EA's pictures, so think twice before you share them.
 
 ## Good to know

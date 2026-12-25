@@ -2,7 +2,7 @@
 import { openSync, readSync, readdirSync, fstatSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
-interface Entry { pak: Pak; name: string; method: number; csize: number; size: number; at: number }
+interface Entry { pak: Pak; /** A loose file instead of one in the pak. */ file?: string; name: string; method: number; csize: number; size: number; at: number }
 export interface Pak { name: string; path: string; fd: number; stock: boolean; files: Map<string, Entry> }
 function openPak(path: string, name: string): Pak {
   const fd = openSync(path, 'r'), size = fstatSync(fd).size, pak: Pak = { name, path, fd, stock: /^pak\d+[a-z]*\.pk3$/i.test(name), files: new Map() }, n = Math.min(size, 65557), tail = Buffer.alloc(n); readSync(fd, tail, 0, n, size - n);
@@ -12,6 +12,7 @@ function openPak(path: string, name: string): Pak {
 }
 const LIMIT = 128 << 20;
 export function readEntry(e: Entry): Buffer {
+  if (e.file) return readFileSync(e.file);
   if (e.size > LIMIT) throw new Error(`${e.name} is too large`); const h = Buffer.alloc(30); readSync(e.pak.fd, h, 0, 30, e.at); const b = Buffer.alloc(e.csize); readSync(e.pak.fd, b, 0, e.csize, e.at + 30 + h.readUInt16LE(26) + h.readUInt16LE(28));
   return e.method === 0 ? b : inflateRawSync(b, { maxOutputLength: LIMIT });
 }

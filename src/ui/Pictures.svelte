@@ -20,7 +20,7 @@
     for (const f of files) { const r = await send(f.name, f); n += r.done.length; no.push(...r.left); count = r.count; for (const x of r.later) try { const s = await send(x.name, await png(x.data)); n += s.done.length; no.push(...s.left); count = s.count; } catch { no.push(`${x.name.replace(/\.png$/, '')}: not a readable picture`); } }
     done = n; left = no; if (n) { await fresh(); await post('pictures/ready', ''); }
   });
-  const forget = work('Going back', async () => { await post('pictures/forget', ''); count = 0; done = -1; left = []; sure = false; await fresh(); });
+  const forget = work('Going back', async () => { count = (await (await post('pictures/forget', '')).json()).count; done = -1; left = []; sure = false; await fresh(); });
 </script>
 <dialog bind:this={dlg} id="pictures">
   <div class="dh"><h2>Textures</h2><button onclick={() => dlg.close()}>Close</button></div>

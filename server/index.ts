@@ -186,7 +186,7 @@ async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     case 'POST pictures/import': { const b = await readBody(q, 2 ** 30); try { return json(r, { ...pictures.take(g('name'), b, true), count: pictures.count }); } catch (e) { throw new Bad((e as Error).message); } }
     case 'POST pictures/ready': try { pictures.publish(); } catch (e) { throw new Bad((e as Error).message); } return json(r, { ok: true });
     case 'GET pictures/pk3': if (!pictures.count) throw new Bad('There are no new textures yet.', 404); return bytes(r, pictures.pk3());
-    case 'POST pictures/forget': try { pictures.forget(); } catch (e) { throw new Bad((e as Error).message); } return json(r, { count: 0 });
+    case 'POST pictures/forget': try { pictures.forget(); } catch (e) { throw new Bad((e as Error).message); } return json(r, { count: pictures.count });
     case 'GET model': return json(r, assets.model(g('name'), g('pak')));
     case 'GET classes': return json(r, classes ||= assets.classes());
     case 'POST compile': { const n = mapName(g('name')); if (g('key')) scripts.place(n, g('key')); const text = latin1(await readBody(q)), objs = objsOf(g('key')); return g('tool') === 'ea' ? compile(r, n, text, g('quality'), objs) : compileMohmap(r, n, text, g('quality'), g('legacy') === '1', objs); }

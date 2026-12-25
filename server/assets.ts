@@ -17,6 +17,8 @@ export class Assets {
   }
   shader(name: string, prefer = '') { const k = clean(name), own = prefer && this.byPak.get(prefer)?.get(k); return own ? { sh: own, pak: prefer } : this.all.get(k); }
   image(name: string, prefer = '') { const k = clean(name); for (const e of EXT) { const f = this.game.find(k + e, prefer); if (f) return f; } return undefined; }
+  /** After a file has changed. */
+  resized() { this.sizes.clear(); }
   size(name: string, prefer = ''): [number, number] {
     const f = this.image(name, prefer); if (!f) return [64, 64]; const key = f.pak.name + '/' + f.name; let s = this.sizes.get(key); if (s) return s; const b = readEntry(f); s = [64, 64];
     if (/\.tga$/i.test(f.name)) s = [b.readUInt16LE(12), b.readUInt16LE(14)];

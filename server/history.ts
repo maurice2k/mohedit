@@ -4,7 +4,9 @@ import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopt } from './project.ts';
 import { stamp, type MapRooms, type OpenMap } from './rooms.ts';
-import { listDir, type Game } from './paks.ts';
+import { listDir, readEntry, type Game } from './paks.ts';
+import { OWN } from './textures.ts';
+import { texturesOf } from '../src/core/space.ts';
 import type { Assets } from './assets.ts';
 import type { Scripts } from './scripts.ts';
 import { readZip, writeZip } from './zip.ts';
@@ -18,9 +20,10 @@ const minFile = () => { const slow = 'ntextures/mohmenu/black.tga'; return Buffe
 
 export function history(x: Around) {
   const { Bad } = x;
+  const ownTextures = (objs: Iterable<Obj>, pak: string) => { const l = new Set<string>(); for (const o of objs) for (const t of texturesOf(o)) l.add(t.toLowerCase()); return [...l].map(t => x.assets.image('textures/' + t, pak)).filter(e => e?.pak.name === OWN).map(e => e!); };
   /** Files a map needs that did not come with the game. */
   function needs(objs: Obj[], pak: string) {
-    const tex = new Set<string>(), models = new Set<string>(), found = new Map<string, Set<string>>(), missing = new Set<string>(), stock = (n: string) => !!x.game.paks.find(p => p.name === n)?.stock, note = (p: string, f: string) => { if (stock(p)) return; const s = found.get(p); if (s) s.add(f); else found.set(p, new Set([f])); };
+    const tex = new Set<string>(), models = new Set<string>(), found = new Map<string, Set<string>>(), missing = new Set<string>(), stock = (n: string) => !!x.game.paks.find(p => p.name === n)?.stock, note = (p: string, f: string) => { if (stock(p) || p === OWN) return; const s = found.get(p); if (s) s.add(f); else found.set(p, new Set([f])); };
     for (const o of objs) { if (o.t === 'brush') o.faces.forEach(f => tex.add(f.tex)); else if (o.t === 'smart') { brushesOf(o.data).forEach(b => b.faces.forEach(f => tex.add(f.tex))); doorsOf(o.data).forEach(d => d.leaf.forEach(f => tex.add(f.tex))); } else if (o.t === 'patch') tex.add(o.tex); else if (o.t === 'terrain') o.cells.forEach(c => tex.add(c.tex)); else if (o.t === 'ent') { const v = o.kv.find(k => k[0] === 'model')?.[1]; if (v && /\.tik$/i.test(v)) models.add(v); } }
     for (const t of tex) { if (/^common\//i.test(t)) continue; const k = 'textures/' + t, s = x.assets.shader(k, pak), i = x.assets.image(k, pak); if (s) note(s.pak, k + ' (shader)'); else if (!i) missing.add(k); if (i) note(i.pak.name, i.name); if (s && !stock(s.pak)) for (const w of s.sh.text?.match(/[\w\/\\.-]+\.(tga|jpg)/gi) || []) { const e = x.assets.image(w, pak); if (e) note(e.pak.name, e.name); } }
     for (const m of models) { const k = ('models/' + m.replace(/^models\//i, '')).replace(/\/+/g, '/'), e = x.game.find(k, pak); if (e) note(e.pak.name, e.name); else missing.add(k); }
@@ -32,6 +35,7 @@ export function history(x: Around) {
     const n = x.mapName(name), p = r.p, s = ready(r, n); if (!s.compile) throw new Bad('Compile the map first.'); if (!s.current && !anyway) throw new Bad('The map has changed since it was compiled. Compile it again.', 409); if (!['', 'dm', 'obj'].includes(dir)) throw new Bad('Unknown folder');
     const base = `maps/${dir ? dir + '/' : ''}${n}`, files: { name: string; data: Uint8Array }[] = [{ name: base + '.bsp', data: readFileSync(bspOf(n)) }, { name: base + '.min', data: minFile() }];
     for (const s of x.scripts.files(r.key)) files.push({ name: base + s.end, data: s.data });
+    /* Nobody else has the textures made for this editor. */ for (const e of ownTextures(r.doc.objs.values(), r.p.meta.pak)) files.push({ name: e.name, data: readEntry(e) });
     if (mode === 'full' || mode === 'openings') { const tmp = join(x.work, `share-${randomUUID()}.tmp`); try { p.share(tmp, n, mode); files.push({ name: base + '.mohedit', data: readFileSync(tmp) }); } finally { rmSync(tmp, { force: true }); } } else if (mode !== 'none') throw new Bad('Unknown choice'); return writeZip(files);
   }
   const read = (b: Buffer) => { try { return x.openBsp(b); } catch (e) { throw new Bad(e instanceof RangeError ? 'The compiled map in this .pk3 is damaged.' : (e as Error).message); } };

@@ -6,6 +6,7 @@ import type { Build } from './build-tools.ts';
 import { detailed } from './build-tools.ts';
 import { get, isTool, num, withKey, DETAIL, type Brush, type Entity, type Face, type Group, type Obj, type Patch, type Terrain } from './map.ts';
 import * as B from './building.ts';
+import { lineWhy, moveMasonry, reline } from './masonry.ts';
 import type { CutWall } from './cutwall.ts';
 import { fitTexture, isValid, planeOf, solid, solidOf, subtract, texAxes, texel, texVecs, type Plane, type Solid } from './geom.ts';
 import { anglesOf, facingOf, times, withFacing } from './facing.ts';
@@ -41,6 +42,8 @@ function stretchFace(f: Face, s: Stretch, along: boolean): Face {
   }
   const at = texel(f, n0), fit = fitTexture(n, q, f.p.map(at)); return { ...f, p, ...(fit && fit.scale.every(x => Number.isFinite(x) && Math.abs(x) > 1e-4) ? fit : {}) };
 }
+/** How much longer a stretch of a wall has become. */
+const flatBy = (a: { pts: V3[] }, b: { pts: V3[] }, i: number) => { const L = (p: V3[]) => { const x = p[i], y = p[(i + 1) % p.length]; return Math.hypot(y[0] - x[0], y[1] - x[1]) || 1; }; return L(b.pts) / L(a.pts); };
 const tidyScale = (v: number) => { const r = Math.round(v * 1e6) / 1e6; return r === 0 ? 0 : r; };
 /* ---- buildings ---- */
 const DIRS: V2[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -103,7 +106,7 @@ function stretchWall(w: CutWall, s: Stretch, along: boolean): CutWall {
 }
 /** Why some of these cannot be mirrored or scaled this way, or ''. */
 function barred(l: Obj[], s: Stretch): string {
-  const flip = s.f.findIndex(v => v < 0); if (flip >= 0) return flip !== 2 ? l.some(o => o.t === 'terrain' && ((o.w - 1) % 8 || (o.h - 1) % 8)) ? 'This terrain has an unusual size and cannot be mirrored.' : '' : l.some(o => o.t === 'smart') ? 'A building cannot stand on its head. "Turn into brushes" lifts that.' : l.some(o => o.t === 'terrain') ? 'Terrain cannot be turned upside down.' : '';
+  const flip = s.f.findIndex(v => v < 0); if (flip >= 0) return flip !== 2 ? l.some(o => o.t === 'terrain' && ((o.w - 1) % 8 || (o.h - 1) % 8)) ? 'This terrain has an unusual size and cannot be mirrored.' : '' : l.some(o => o.t === 'smart' || o.t === 'stones') ? 'A building or garden wall cannot stand on its head. "Turn into brushes" lifts that.' : l.some(o => o.t === 'terrain') ? 'Terrain cannot be turned upside down.' : '';
   if (l.some(o => o.t === 'terrain') && (s.f[0] !== 1 || s.f[1] !== 1)) return 'Terrain only scales in height: the game keeps its points 64 units apart.'; return l.some(o => o.t === 'unknown') ? 'One of these is of a kind this editor does not know.' : '';
 }
 /** Puts objects through a mirror or stretches them. All or nothing: with `why` set, take the edit back. */
@@ -118,6 +121,7 @@ export function stretch(b: Build, t: Tx, list: Obj[], s: Stretch, along = true):
     if (o.t === 'brush') { n = { ...o, faces: o.faces.map(f => stretchFace(f, s, along)), ...cut }; if (grew) { const q = solid(n as Brush), size = q.box.max.map((v, i) => v - q.box.min[i]); if (!isValid(q) || Math.abs(volume(q) / (volume(solid(o)) * s.f[0] * s.f[1] * s.f[2]) - 1) > 0.02 || size.some(v => v < 0.99)) return no('A brush would get too thin. Nothing can be thinner than 1 unit.'); if (q.polys.length < solid(o).polys.length) n = { ...n as Brush, faces: q.polys.map(p => (n as Brush).faces[p.face]) }; } }
     else if (o.t === 'patch') n = stretchPatch(o, s, along);
     else if (o.t === 'terrain') n = flip >= 0 ? moveTerrain(o, [[flip ? 1 : -1, 0, 0], [0, flip ? -1 : 1, 0], [0, 0, 1]], [flip ? 0 : s.b[0], flip ? s.b[1] : 0, 0]) : { ...o, origin: through(s, o.origin), heights: o.heights.map(h => tidy(h * s.f[2])) };
+    else if (o.t === 'stones') { const m = moveMasonry(o.data, p => through(s, p)), why = lineWhy(m.pts, m.closed); if (why) return no(`The garden wall does not work in that size: ${why[0].toLowerCase()}${why.slice(1)}`); if (Math.abs(s.f[2]) !== 1) m.h = Math.max(16, Math.min(256, Math.round(m.h * s.f[2]))); n = { ...o, data: reline({ ...m, gates: m.gates.map(g => ({ ...g, u: g.u * flatBy(o.data, m, g.i) })), gaps: m.gaps.map(g => ({ ...g, u: g.u * flatBy(o.data, m, g.i) })) }, m.pts) }; }
     else if (o.t === 'smart') { if (flip >= 0) n = { ...o, data: mirrorBuilding(o.data, flip as 0 | 1, s.b[flip]) }; else { const d = stretchBuilding(o.data, s, notes); if (typeof d === 'string') return no(`The building does not work in that size: ${d[0].toLowerCase()}${d.slice(1)}.`); n = { ...o, data: d }; } }
     else if (o.t === 'ent') n = originOf(o) ? stretchThing(o, s, notes) : { ...o, ...cut };
     rest.push(n);

@@ -6,6 +6,7 @@
  */
 import type { V2, V3 } from './vec.ts';
 import type { Building, DoorEnt } from './building.ts';
+import { stonesOf, type Masonry } from './masonry.ts';
 import type { CutRef, CutWall, Gap } from './cutwall.ts';
 
 export interface Face { p: [V3, V3, V3]; tex: string; shift: V2; rot: number; scale: V2; c: number; f: number; v: number; ext: string }
@@ -20,8 +21,10 @@ export interface Patch extends Child { t: 'patch'; tex: string; w: number; h: nu
 export interface TerrainCell { flags: V2; tex: string; shift: V2; rot: number; size: number; scale: V2; c: number; f: number; v: number; ext: string }
 export interface Terrain extends Child { t: 'terrain'; w: number; h: number; flags: number; origin: V3; cells: TerrainCell[]; heights: number[]; marks: string[] }
 export interface Smart extends Child { t: 'smart'; data: Building }
+/** A garden wall, see masonry.ts. */
+export interface Stones extends Child { t: 'stones'; data: Masonry }
 export interface Unknown extends Child { t: 'unknown' }
-export type Item = Brush | Patch | Terrain | Smart | Unknown;
+export type Item = Brush | Patch | Terrain | Smart | Stones | Unknown;
 export type Obj = Entity | Item;
 export interface MapFile { objs: Obj[]; tail: string; eol: string }
 
@@ -38,7 +41,7 @@ export const vecOf = (s: string | undefined): V3 | null => { if (!s) return null
 export const num = (v: number) => { const r = Math.round(v); return Math.abs(v - r) < 5e-7 ? String(r === 0 ? 0 : r) : v.toFixed(6).replace(/0+$/, ''); };
 export const hash = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16); };
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
-const SMART = '// @building ', LEAF = '// @leaf ';
+const SMART = '// @building ', STONES = '// @stones ', LEAF = '// @leaf ';
 /** Takes one of our comments out of the text in front of an object, so the text stays as it was before. */
 function note(s: string, tag: string): [string, any] { const m = new RegExp(`\\r?\\n// @${tag} (\\{[^\\n]*\\})(?=\\r?\\n)`).exec(s); if (!m || /[^\s/]/.test(s.slice(0, m.index).replace(/\/\/[^\n]*/g, ''))) return [s, null]; try { return [s.slice(0, m.index) + s.slice(m.index + m[0].length), JSON.parse(m[1])]; } catch { return [s, null]; } }
 interface WallNote { id: number; part: string; data?: { next: number; orig: { i: number; f: string[] }[]; open: Gap[] } }
@@ -135,14 +138,14 @@ function rejoin(objs: Obj[], walls: Map<Obj, WallNote>): Obj[] {
 function smartBlocks(objs: Obj[]) {
   const out: Obj[] = [];
   for (let i = 0; i < objs.length; i++) {
-    const o = objs[i], at = o.t === 'ent' ? -1 : o.raw!.slice(0, o.raw!.indexOf('{')).indexOf(SMART);
+    const o = objs[i], front = o.t === 'ent' ? '' : o.raw!.slice(0, o.raw!.indexOf('{')), tag = front.includes(STONES) ? STONES : SMART, at = front.indexOf(tag);
     if (at >= 0 && o.t !== 'ent') {
-      const line = o.raw!.slice(at + SMART.length).split(/\r?\n/, 1)[0];
+      const line = o.raw!.slice(at + tag.length).split(/\r?\n/, 1)[0];
       try {
         const { n, sum, data } = JSON.parse(line), part = objs.slice(i, i + n) as Item[], raw = part.map(p => p.raw).join('');
-        if (part.length === n && part.every(p => p.t === 'brush' && p.ent === o.ent) && hash(squash(raw.slice(raw.indexOf(line) + line.length))) === sum) { out.push({ t: 'smart', id: o.id, ord: o.ord, ent: o.ent, data, raw, ...(o.g ? { g: o.g } : {}) }); i += n - 1; continue; }
+        if (part.length === n && part.every(p => p.t === 'brush' && p.ent === o.ent) && hash(squash(raw.slice(raw.indexOf(line) + line.length))) === sum) { out.push({ t: tag === STONES ? 'stones' : 'smart', id: o.id, ord: o.ord, ent: o.ent, data, raw, ...(o.g ? { g: o.g } : {}) } as Item); i += n - 1; continue; }
       } catch { /* not ours any more: keep the brushes */ }
-      out.push({ ...o, raw: o.raw!.replace(SMART + line, '// building, edited elsewhere') }); continue;
+      out.push({ ...o, raw: o.raw!.replace(tag + line, `// ${tag === STONES ? 'wall' : 'building'}, edited elsewhere`) }); continue;
     }
     out.push(o);
   }
@@ -160,6 +163,7 @@ export function writeItem(o: Item, n: string, generate: (b: Building) => { faces
   switch (o.t) {
     case 'brush': return n + writeBrush(o.faces, n);
     case 'smart': { const b = generate(o.data).map(x => writeBrush(x.faces, n)).join(n), c = generate(o.data).length; return `${n}${SMART}${JSON.stringify({ n: c, sum: hash(squash(b)), data: o.data })}${n}${b}`; }
+    case 'stones': { const l = stonesOf(o.data), b = l.map(x => writeBrush(x.faces, n)).join(n); return `${n}${STONES}${JSON.stringify({ n: l.length, sum: hash(squash(b)), data: o.data })}${n}${b}`; }
     case 'patch': return `${n} {${n}  patchDef2${n}  {${n}   ${o.tex}${n}   ( ${o.w} ${o.h} ${o.c} ${o.f} ${o.v} ${o.ext} )${n}(${n}${Array.from({ length: o.w }, (_, i) => `( ${o.pts.slice(i * o.h, i * o.h + o.h).map(q => `( ${num(q.p[0])} ${num(q.p[1])} ${num(q.p[2])} ${q.uv[0].toFixed(6)} ${q.uv[1].toFixed(6)} )`).join(' ')} )${n}`).join('')})${n}  }${n} }`;
     case 'terrain': return `${n} {${n}  terrainDef${n}  {${n}   ${o.w} ${o.h} ${o.flags}${n}   ${o.origin.map(v => v.toFixed(6)).join(' ')}${n}\t\t{${n}${o.cells.map(c => `\t\t\t${c.flags.join(' ')} ( ${c.tex} ${num(c.shift[0])} ${num(c.shift[1])} ${c.rot.toFixed(2)} ${num(c.size)} ${num(c.scale[0])} ${num(c.scale[1])} ${c.c} ${c.f} ${c.v} ${c.ext ? c.ext + ' ' : ''})${n}`).join('')}\t\t}${n}\t\t{${n}${o.heights.map((h, i) => `\t\t\t${h.toFixed(6)} ${o.marks[i] || '( ) ( )'}${n}`).join('')}\t\t}${n}  }${n} }`;
     case 'unknown': return '';

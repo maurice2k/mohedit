@@ -187,6 +187,14 @@ int AddEdge( vec3_t v1, vec3_t v2, qboolean createNonAxial ) {
 	VectorCopy( dir, e->dir );
 
 	MakeNormalVectors( e->dir, e->normal1, e->normal2 );
+	if ( !legacy ) {
+		/* Along (1 1 -1) id's way gives no direction at all, and then points far away seem to lie on this line. */
+		vec3_t turned = { e->dir[2], -e->dir[0], e->dir[1] };
+		if ( fabs( DotProduct( turned, e->dir ) ) > 0.99 ) {
+			vec3_t up = { 0, 0, 1 };
+			CrossProduct( e->dir, up, e->normal1 ); VectorNormalize( e->normal1, e->normal1 ); CrossProduct( e->normal1, e->dir, e->normal2 );
+		}
+	}
 	e->dist1 = DotProduct( e->origin, e->normal1 );
 	e->dist2 = DotProduct( e->origin, e->normal2 );
 

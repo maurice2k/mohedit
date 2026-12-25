@@ -164,6 +164,11 @@ and the compile dialog has a line about it.
 
 Both compilers write to `user/main/maps/editor`. `src/build/props.ts` holds the surface and contents numbers that Live light, terrain and Claude's tools need.
 
+Garden walls (`core/masonry.ts`, `ui/mason.ts`, `ui/Mason.svelte`, `server/mcp-mason.ts`) are objects of type `stones`: a line with settings, from
+which the stones are laid, always the same ones for the same numbers. `// @stones` in front of their brushes keeps the plan in the `.map`. The type
+of wall gives the shapes; the textures of `stone`, `cap` and `joint` show plain rock, and only `side` a whole painted wall. At a corner the rows
+take turns, so that they interlock; flat bends and plain pieces are mitred.
+
 New textures (`server/textures.ts`, `server/png.ts`, Menu > Textures) are kept in `textures/` of the data folder and packed into
 `user/main/zzz_mohedit_textures.pk3`, which only a game started from the editor reads. The 3D view shows them; sizes on walls and both
 compilers still use the originals. The game looks for a .jpg before a .tga, so new pictures are .jpg, or .tga with see-through

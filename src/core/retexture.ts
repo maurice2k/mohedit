@@ -1,6 +1,7 @@
 /** Another texture in place of one, in some things or the whole map: brushes, curves, terrain, buildings and walls with openings. */
 import type { Build } from './build-tools.ts';
 import type { Doc, Tx } from './doc.ts';
+import { retexMasonry, stonesOf } from './masonry.ts';
 import { generate, HANDLE_LEFT, type Building } from './building.ts';
 import type { CutWall } from './cutwall.ts';
 import type { Face, Obj } from './map.ts';
@@ -16,7 +17,7 @@ function* reach(doc: Doc, s: Scope): Generator<{ o: Obj; on?: Set<number> }> {
   for (const o of s.ids ? [...s.ids].map(i => doc.objs.get(i)).filter((o): o is Obj => !!o) : [...doc.objs.values()]) if (o.t !== 'ent') yield { o };
 }
 /** The textures of one object, once for each side that has it. Sides a building hides by itself do not count. */
-const sidesOf = (o: Obj, on?: Set<number>): string[] => o.t === 'brush' ? o.faces.filter((_, i) => !on || on.has(i)).map(f => f.tex) : o.t === 'patch' ? [o.tex] : o.t === 'terrain' ? o.cells.map(c => c.tex) : o.t === 'smart' ? generate(o.data).flatMap(g => g.hole ? [] : g.faces.filter((_, i) => g.k[i]?.[1] !== 'hidden').map(f => f.tex)) : [];
+const sidesOf = (o: Obj, on?: Set<number>): string[] => o.t === 'brush' ? o.faces.filter((_, i) => !on || on.has(i)).map(f => f.tex) : o.t === 'patch' ? [o.tex] : o.t === 'terrain' ? o.cells.map(c => c.tex) : o.t === 'smart' ? generate(o.data).flatMap(g => g.hole ? [] : g.faces.filter((_, i) => g.k[i]?.[1] !== 'hidden').map(f => f.tex)) : o.t === 'stones' ? stonesOf(o.data).flatMap(g => g.faces.map(f => f.tex)) : [];
 export function countTextures(doc: Doc, s: Scope = {}): Count[] {
   const r = new Map<string, Count>(); for (const { o, on } of reach(doc, s)) { const seen = new Set<string>(); for (const t of sidesOf(o, on)) { const k = t.toLowerCase(); let c = r.get(k); if (!c) r.set(k, c = { tex: t, sides: 0, objects: 0 }); c.sides++; if (!seen.has(k)) { seen.add(k); c.objects++; } } } return [...r.values()].sort((a, b) => b.sides - a.sides || (a.tex < b.tex ? -1 : 1));
 }
@@ -30,7 +31,7 @@ export function replaceTextures(b: Build, t: Tx, s: Scope, from: string, to: str
   for (const { o, on } of [...reach(doc, s)]) {
     const n = sidesOf(o, on).filter(x => same(x, from)).length; if (!n) continue; sides += n; done.add(o.id);
     if (o.t === 'brush') { t.set({ ...o, faces: o.faces.map((f, i) => !on || on.has(i) ? face(f) : f) }); if (o.cut) { let x = walls.get(o.cut.w.id); if (!x) walls.set(o.cut.w.id, x = { w: o.cut.w, open: new Set() }); if (o.cut.part[0] === 'o' && !on) x.open.add(Number(o.cut.part.slice(1))); } }
-    else if (o.t === 'patch') t.set({ ...o, tex: to }); else if (o.t === 'terrain') t.set({ ...o, cells: o.cells.map(c => same(c.tex, from) ? { ...c, tex: to } : c) }); else if (o.t === 'smart') t.set({ ...o, data: retexBuilding(o.data, from, to) });
+    else if (o.t === 'patch') t.set({ ...o, tex: to }); else if (o.t === 'terrain') t.set({ ...o, cells: o.cells.map(c => same(c.tex, from) ? { ...c, tex: to } : c) }); else if (o.t === 'smart') t.set({ ...o, data: retexBuilding(o.data, from, to) }); else if (o.t === 'stones') t.set({ ...o, data: retexMasonry(o.data, from, to) });
   }
   /* A wall with openings also remembers what it was made of. It has to change too, or the old picture comes back with the next change of an opening. */
   for (const { w: old, open } of walls.values()) {

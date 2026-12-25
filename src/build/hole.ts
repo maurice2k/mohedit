@@ -9,7 +9,7 @@ import type { V3, Box } from '../core/vec.ts';
 import { add, sub, mul, mad, dot, len, norm, boxOf, join } from '../core/vec.ts';
 import { planeOf, solidOf, isBroken, rayPlanes, type Solid } from '../core/geom.ts';
 import { get, vecOf, type Entity, type Face, type MapFile } from '../core/map.ts';
-import { brushesOf } from '../core/building.ts';
+import { plainOf } from '../core/masonry.ts';
 import { Planes, areaOf, buildTree, findPortals, leafAt, pushSolid, type Cutter, type Leaf, type Portal, type Tree } from './tree.ts';
 import { propsOf, CONT } from './props.ts';
 
@@ -29,7 +29,7 @@ export function roomsOf(map: MapFile, look: (tex: string) => Shader, /** Taken a
     if (!mine) { const b = middles.get(ent); middles.set(ent, b ? join(b, s.box) : s.box); } if (c & (CONT.origin | CONT.trigger)) return;
     const solid = !!(c & CONT.solid) && !(c & CONT.trans); (mine && solid && (!(c & CONT.detail) || id === firm) ? walls : soft).push({ id, s, own: mine, solid });
   };
-  for (const o of map.objs) if (o.t === 'brush') put(o.id, o.ent, o.faces); else if (o.t === 'smart') for (const b of brushesOf(o.data)) put(o.id, o.ent, b.faces);
+  for (const o of map.objs) if (o.t === 'brush') put(o.id, o.ent, o.faces); else if (o.t === 'smart' || o.t === 'stones') for (const b of plainOf(o)) put(o.id, o.ent, b.faces);
   if (!walls.length) throw new Error('Nothing closes this map.');
   const at: { id: number; name: string; p: V3 }[] = []; for (const e of ents) { if (own.has(e.id) || IGNORED.test(get(e, 'classname') || '')) continue; const b = middles.get(e.id), o = b ? mul(add(b.min, b.max), 0.5) : vecOf(get(e, 'origin')); if (o) at.push({ id: e.id, name: get(e, 'classname') || 'entity', p: b ? o : [o[0], o[1], o[2] + 1] }); }
   const all = walls.reduce((b, w) => join(b, w.s.box), boxOf(at.map(t => t.p))), room: Box = { min: all.min.map(v => Math.floor(v) - 16) as V3, max: all.max.map(v => Math.ceil(v) + 16) as V3 }, cuts: Cutter[] = [];

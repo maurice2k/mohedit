@@ -2,7 +2,8 @@
 import { DETAIL, get, isTool, withKey, type Entity, type Face, type Item, type Obj } from './map.ts';
 import { originOf, type Doc, type Tx } from './doc.ts';
 import { modelOf, texturesOf } from './space.ts';
-import { brushesOf, doorsOf } from './building.ts';
+import { doorsOf } from './building.ts';
+import { plainOf } from './masonry.ts';
 
 /* ---- kinds, for hiding ---- */
 /** Kinds that can be left out of the view. The last ones only show with Helpers on. */
@@ -19,7 +20,7 @@ const PLAIN = /^common\/caulk$/i, isDetail = (f: Face) => !!(f.c & DETAIL) || /\
 export function kindOf(doc: Doc, o: Obj, parms?: Parms): Kind {
   const cls = (e?: Obj) => e?.t === 'ent' ? get(e, 'classname') || '' : '';
   if (o.t === 'ent') { const c = cls(o); return modelOf(o) ? 'models' : /^light/i.test(c) ? 'lights' : /^trigger/i.test(c) ? 'triggers' : /^info_(pathnode|splinepath|grenadehint)/i.test(c) ? 'nodes' : 'markers'; }
-  if (o.ent !== doc.world && /^trigger/i.test(cls(doc.objs.get(o.ent)))) return 'triggers'; if (o.t === 'terrain') return 'terrain'; if (o.t === 'smart' || o.t === 'unknown') return 'brushes';
+  if (o.ent !== doc.world && /^trigger/i.test(cls(doc.objs.get(o.ent)))) return 'triggers'; if (o.t === 'terrain') return 'terrain'; if (o.t === 'stones') return 'detail'; if (o.t === 'smart' || o.t === 'unknown') return 'brushes';
   const tex = o.t === 'patch' ? [o.tex] : o.faces.map(f => f.tex), own = tex.filter(t => !PLAIN.test(t)), k = own.map(t => texKind(t, parms));
   for (const x of ['hint', 'sky', 'triggers'] as Kind[]) if (k.includes(x)) return x; if (k.length && k.every(Boolean)) return k.every(x => x === 'clip') ? 'clip' : 'tools'; if (own.some(t => parms?.(t)?.includes('water'))) return 'water';
   return o.t === 'patch' ? 'curves' : o.faces.some(isDetail) ? 'detail' : 'brushes';
@@ -43,7 +44,7 @@ export interface Numbers { of(id: number): { entity: number; brush?: number; las
 export function numbersOf(doc: Doc): Numbers {
   const ents: Entity[] = [], kids = new Map<number, Item[]>(), of = new Map<number, { entity: number; brush?: number; last?: number }>(), at = new Map<string, number>(), tail: number[] = [], by = (a: Obj, b: Obj) => a.ord - b.ord;
   for (const o of doc.objs.values()) if (o.t === 'ent') ents.push(o); else { const l = kids.get(o.ent); if (l) l.push(o); else kids.set(o.ent, [o]); }
-  ents.sort(by).forEach((e, i) => { of.set(e.id, { entity: i }); at.set(String(i), e.id); let n = 0; for (const o of (kids.get(e.id) || []).sort(by)) { const c = o.t === 'smart' ? brushesOf(o.data).length : 1; of.set(o.id, { entity: i, brush: n, ...(c > 1 ? { last: n + c - 1 } : {}) }); for (let j = 0; j < c; j++) at.set(`${i} ${n++}`, o.id); if (o.t === 'smart') for (const d of doorsOf(o.data)) { void d; tail.push(o.id); } } });
+  ents.sort(by).forEach((e, i) => { of.set(e.id, { entity: i }); at.set(String(i), e.id); let n = 0; for (const o of (kids.get(e.id) || []).sort(by)) { const c = o.t === 'smart' || o.t === 'stones' ? plainOf(o).length : 1; of.set(o.id, { entity: i, brush: n, ...(c > 1 ? { last: n + c - 1 } : {}) }); for (let j = 0; j < c; j++) at.set(`${i} ${n++}`, o.id); if (o.t === 'smart') for (const d of doorsOf(o.data)) { void d; tail.push(o.id); } } });
   tail.forEach((id, i) => { const e = ents.length + i; at.set(String(e), id); at.set(`${e} 0`, id); at.set(`${e} 1`, id); });
   return { of: id => of.get(id), at: (e, b) => at.get(b === undefined ? String(e) : `${e} ${b}`), count: ents.length + tail.length };
 }
@@ -52,7 +53,7 @@ export const numberText = (n: ReturnType<Numbers['of']>) => !n ? '' : `entity ${
 /* ---- search ---- */
 /** `ids` is what gets selected: an entity made of brushes is its brushes. */
 export interface Hit { id: number; ids: number[]; title: string; why: string }
-const NAME: Record<Obj['t'], string> = { ent: 'Entity', brush: 'Brush', patch: 'Curve', terrain: 'Terrain', smart: 'Building', unknown: 'Unknown object' };
+const NAME: Record<Obj['t'], string> = { ent: 'Entity', brush: 'Brush', patch: 'Curve', terrain: 'Terrain', smart: 'Building', stones: 'Garden wall', unknown: 'Unknown object' };
 export const titleOf = (o: Obj) => o.t === 'ent' ? get(o, 'classname') || 'Entity' : NAME[o.t];
 /** Looks through classes, keys, values, group names, textures and numbers. `key=value` looks at one key only; `12`, `entity 3` and `entity 3 brush 12` go by number. */
 export function search(doc: Doc, query: string): Hit[] {
@@ -64,7 +65,7 @@ export function search(doc: Doc, query: string): Hit[] {
   for (const o of doc.objs.values()) {
     if (had.has(o.id)) continue;
     if (o.t === 'ent') { if (eq) { const k = o.kv.find(([k, v]) => k.toLowerCase() === eq[1] && v.toLowerCase().includes(eq[2])); if (k) put(o, `${k[0]} "${k[1]}"`); continue; } if (all(get(o, 'classname') || '')) { put(o, get(o, 'targetname') ? `named "${get(o, 'targetname')}"` : 'class'); continue; } const k = o.kv.find(([k, v]) => all(k + ' ' + v)); if (k) { put(o, `${k[0]} "${k[1]}"`); continue; } }
-    else if (!eq && !n) { const t = texturesOf(o).find(all); if (t) { put(o, t); continue; } if (o.t === 'smart' && all('building')) { put(o, 'class'); continue; } }
+    else if (!eq && !n) { const t = texturesOf(o).find(all); if (t) { put(o, t); continue; } if ((o.t === 'smart' && all('building')) || (o.t === 'stones' && all('garden wall stone'))) { put(o, 'class'); continue; } }
     if (!eq && o.g && all(o.g.name)) put(o, `group "${o.g.name}"`);
   } return out;
 }

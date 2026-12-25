@@ -4,6 +4,7 @@
  */
 import { Doc, originOf, type Tx } from './doc.ts';
 import { get, parseMap, writeMap, type Brush, type Entity, type Face, type Group, type Item, type Obj, type Patch, type Terrain } from './map.ts';
+import { cleanMasonry } from './masonry.ts';
 import { brushesOf, doorsOf, roofOk, simple, type Building, type Leaf } from './building.ts';
 import { moveWall, type CutWall, type Gap } from './cutwall.ts';
 import { isValid, solid } from './geom.ts';
@@ -49,7 +50,7 @@ export function readClip(text: string): Clip {
   let s = text.replace(/^\uFEFF/, '').replace(/[^\x00-\xff]/g, '?').replace(/\r\n?/g, '\n'); const i = start(s); if (s[i] !== '{') throw new Error(none);
   /* Some programs copy brushes without the entity around them. */ if (/^(\(|patchDef2|terrainDef)/.test(s.slice(i + 1 + start(s.slice(i + 1, i + 4096)), i + 4200))) s = `{\n"classname" "worldspawn"\n${s}\n}\n`;
   const read = (x: string) => { try { return parseMap(x); } catch (e) { throw new Error(`This is not a complete piece of a map. ${(e as Error).message}.`); } };
-  let m = read(s); if (m.objs.some(o => o.t === 'smart' && !cleanBuilding(o.data))) /* Its brushes are still good. */ m = read(s.replace(/\/\/ @building /g, '// '));
+  let m = read(s); if (m.objs.some(o => (o.t === 'smart' && !cleanBuilding(o.data)) || (o.t === 'stones' && !cleanMasonry(o.data)))) /* Its brushes are still good. */ m = read(s.replace(/\/\/ @(building|stones) /g, '// '));
   if (m.objs.length > MOST) throw new Error(`That is too much for one paste: ${m.objs.length} objects.`);
   const bad = { shape: 0, key: 0, ent: 0 }, out: Obj[] = [], world: Entity = { t: 'ent', id: 0, ord: -1, kv: [['classname', 'worldspawn']] }, from = new Map<number, number>(), walls = new Map<number, CutWall | null>(), kids = new Set<number>(); let world0 = 0;
   for (const o of m.objs) if (o.t === 'ent' && /^(worldspawn|)$/i.test(get(o, 'classname') || '')) { world0 ||= o.id; from.set(o.id, world0); } world.id = world0 || Math.max(0, ...m.objs.map(o => o.id)) + 1; for (const k of from.keys()) from.set(k, world.id); out.push(world);
@@ -60,6 +61,7 @@ export function readClip(text: string): Clip {
     else if (o.t === 'patch') { const odd = (v: number) => int(v, 3, 63) && v % 2 === 1; if (odd(o.w) && odd(o.h) && texOk(o.tex) && o.pts.length === o.w * o.h && o.pts.every(p => nums(p.p, 3) && nums(p.uv, 2))) n = { ...base, t: 'patch', tex: o.tex, w: o.w, h: o.h, c: flag(o.c), f: flag(o.f), v: flag(o.v), ext: ext(o.ext), pts: o.pts } as Patch; }
     else if (o.t === 'terrain') { const side = (v: number) => int(v, 2, 1025), cells = (Math.round((o.w - 1) / 8) + 1) * (Math.round((o.h - 1) / 8) + 1); if (side(o.w) && side(o.h) && nums(o.origin, 3) && o.heights.length === o.w * o.h && o.heights.every(h => num(h, FAR)) && o.cells.length > 0 && o.cells.length <= cells * 4 && o.cells.every(c => texOk(c.tex) && nums(c.flags, 2, 4294967296) && nums(c.shift, 2, 1e7) && num(c.rot) && num(c.size) && nums(c.scale, 2))) n = { ...base, t: 'terrain', w: o.w, h: o.h, flags: flag(o.flags), origin: o.origin, heights: o.heights, cells: o.cells.map(c => ({ ...c, c: flag(c.c), f: flag(c.f), v: flag(c.v), ext: ext(c.ext) })), marks: o.marks.map(x => /^[\w\s().\-\/]*$/.test(x) && !x.includes('//') ? x : '( ) ( )') } as Terrain; }
     else if (o.t === 'smart') { const data = cleanBuilding(o.data); if (data) n = { ...base, t: 'smart', data } as Item; }
+    else if (o.t === 'stones') { const data = cleanMasonry(o.data); if (data) n = { ...base, t: 'stones', data } as Item; }
     if (n) { out.push(n); kids.add(n.ent); } else bad.shape++;
   }
   for (const o of m.objs) {

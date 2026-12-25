@@ -51,9 +51,9 @@ const owner = (o: Exclude<Obj, Entity>, objs: ReadonlyMap<number, Obj>, world: n
 export function doubles(objs: ReadonlyMap<number, Obj>, world: number): number[] {
   const out = new Set<number>(), first = new Map<string, Obj[]>(), curves = new Map<number, Patch[]>(), all = [...objs.values()].sort((a, b) => a.ord - b.ord || a.id - b.id);
   for (const o of all) {
-    if (o.t === 'patch') { if (!seen(o.tex) || !cells(o).length) continue; const e = owner(o, objs, world), l = curves.get(e); if (l) l.push(o); else curves.set(e, [o]); continue; } if (o.t !== 'brush' && o.t !== 'smart') continue;
-    const s = o.t === 'brush' ? shapeOf(o) : null; if (o.t === 'brush' && !s) continue; const k = `${owner(o, objs, world)} ${o.t === 'smart' ? JSON.stringify({ ...o.data, n: 0 }) : s!.key}`, l = first.get(k); if (!l) { first.set(k, [o]); continue; }
-    /* One may be seen from the left and the other from the right. */ const same = l.findIndex(x => x.t === 'smart' || x.t === 'brush' && shapeOf(x)!.sides.some(n => s!.sides.some(m => dot(n, m) > 0.9999))); if (same < 0) { l.push(o); continue; }
+    if (o.t === 'patch') { if (!seen(o.tex) || !cells(o).length) continue; const e = owner(o, objs, world), l = curves.get(e); if (l) l.push(o); else curves.set(e, [o]); continue; } if (o.t !== 'brush' && o.t !== 'smart' && o.t !== 'stones') continue;
+    const s = o.t === 'brush' ? shapeOf(o) : null; if (o.t === 'brush' && !s) continue; const k = `${owner(o, objs, world)} ${o.t !== 'brush' ? JSON.stringify({ ...o.data, n: 0 }) : s!.key}`, l = first.get(k); if (!l) { first.set(k, [o]); continue; }
+    /* One may be seen from the left and the other from the right. */ const same = l.findIndex(x => x.t === 'smart' || x.t === 'stones' || x.t === 'brush' && shapeOf(x)!.sides.some(n => s!.sides.some(m => dot(n, m) > 0.9999))); if (same < 0) { l.push(o); continue; }
     /* A wall with openings knows its pieces, so it stays rather than a plain brush. */ if (o.t === 'brush' && o.cut && !(l[same] as Brush).cut) { out.add(l[same].id); l[same] = o; } else out.add(o.id);
   }
   /* A wall with openings goes as a whole or not at all. */ const whole = new Map<number, boolean>(); for (const o of all) if (o.t !== 'ent' && o.cut) whole.set(o.cut.w.id, (whole.get(o.cut.w.id) ?? true) && out.has(o.id)); for (const i of out) { const c = objs.get(i)!.cut; if (c && !whole.get(c.w.id)) out.delete(i); }

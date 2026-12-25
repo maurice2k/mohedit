@@ -20,7 +20,7 @@ const boxSolid = (b: Box): Solid => solidOf([...SIDES, UP, DOWN].map(n => ({ n, 
 const volume = (b: Box) => b.max.reduce((v, x, i) => v * Math.max(0, x - b.min[i]), 1);
 /** All that is solid in the game. Doors are left out, since they open. */
 export function bodies(space: Space): Body[] {
-  const doc = space.doc, r: Body[] = []; for (const o of doc.objs.values()) { if (o.t !== 'brush' && o.t !== 'smart') continue; const e = doc.objs.get(o.ent) as Entity | undefined; if (e && e.id !== doc.world && !/^(func_group|detail)$/i.test(get(e, 'classname') || '')) continue;
+  const doc = space.doc, r: Body[] = []; for (const o of doc.objs.values()) { if (o.t !== 'brush' && o.t !== 'smart') /* the stones of a garden wall may touch each other */ continue; const e = doc.objs.get(o.ent) as Entity | undefined; if (e && e.id !== doc.world && !/^(func_group|detail)$/i.test(get(e, 'classname') || '')) continue;
     for (const { s, faces, gen } of geo(o).solids) if (!gen?.hole && !gen?.door && !faces.every(f => isTool(f.tex) && !/^common\/\w*clip/i.test(f.tex))) r.push({ id: o.id, s, o, sky: faces.some(f => /^sky\//i.test(f.tex)), detail: faces.some(f => /surfaceparm detail/.test(f.ext)) || (!!e && e.id !== doc.world && /^detail$/i.test(get(e, 'classname') || '')) }); } return r;
 }
 const kin = (a: Obj, b: Obj) => a.id === b.id || (!!a.g && a.g.id === b.g?.id) || (!!a.cut && a.cut.w.id === b.cut?.w.id);

@@ -3,6 +3,7 @@ import type { V2, V3 } from './vec.ts';
 import { cross, norm, sub as sub3, dot as dot3, clamp } from './vec.ts';
 import { faceFrom, fitTexture, planeOf, subtract, solidOf, prismFaces } from './geom.ts';
 import { DETAIL, type Face } from './map.ts';
+import type { Slot } from './masonry.ts';
 
 /** A door that opens. `right` puts the hinges on the other side; `double` makes two that open together. */
 export interface Leaf { tex: string; double?: boolean; right?: boolean }
@@ -13,7 +14,7 @@ export interface InnerWall { id: number; s: number; a: V2; b: V2 }
 export interface Stairs { id: number; s: number; at: V2; dir: number; w: number }
 export interface Building { n: number; z: number; pts: V2[]; st: number; h: number; t: number; roof: 'flat' | 'gable' | 'hip'; rh: number; tex: Record<string, string>; paint: Record<string, string>; inner: InnerWall[]; open: Opening[]; stairs: Stairs[] }
 export interface Ref { k?: string; o?: number; stair?: number; slab?: number; roof?: 1 }
-export interface GenBrush { faces: Face[]; k: [string, string][]; ref: Ref; lvl: number; hole?: true; door?: DoorEnt }
+export interface GenBrush { /** Of a garden wall: what this is. */ slot?: Slot; faces: Face[]; k: [string, string][]; ref: Ref; lvl: number; hole?: true; door?: DoorEnt }
 export const FLOOR = 8, CAULK = 'common/caulk', STEP = 8, TREAD = 12;
 export const newBuilding = (pts: V2[], h: number, z: number): Building => { const b: Building = { n: 1, z, pts, st: 1, h, t: 16, roof: 'gable', rh: 112, tex: { out: 'general_structure/brickwall_set3', in: 'general_structure/plasterwall2sml', floor: 'central_europe/flrwood2', ceil: 'general_structure/plasterwall2inter', roof: 'misc_outside/tileroof1', frame: 'mohcommon/woodpost_1drk', step: 'central_europe/flrwood2' }, paint: {}, inner: [], open: [], stairs: [] }; if (!roofOk(b, 'gable')) b.roof = roofOk(b, 'hip') ? 'hip' : 'flat'; return b; };
 

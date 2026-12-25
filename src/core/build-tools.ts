@@ -2,10 +2,11 @@
 import { moveTerrain } from './terrain.ts';
 import { Doc, originOf, type Tx } from './doc.ts';
 import { geo, modelOf, type Hit, type Look, type Space } from './space.ts';
-import { get, withKey, num, touched, isTool, parseMap, DETAIL, type Brush, type Entity, type Face, type Group, type Item, type Obj, type Patch, type Smart } from './map.ts';
+import { get, withKey, num, touched, isTool, parseMap, DETAIL, type Brush, type Entity, type Face, type Group, type Item, type Obj, type Patch, type Smart, type Stones } from './map.ts';
 import { backOf, backTo, facingOf, sameWay, times, withFacing } from './facing.ts';
 import { buildWall, mergeWalls, moveWall, absorb, origBrush, type Built, type CutWall, type Gap } from './cutwall.ts';
 import { planHole, planTrim, type Hole, type Trim, type Want } from './walls.ts';
+import { moveMasonry, plainOf } from './masonry.ts';
 import { offset, nearest, frame, inside, outlineOk, brushesOf, doorsOf, type Building, type InnerWall, type Leaf } from './building.ts';
 import { solid, planeOf, boxFaces, transformFace, solidOf, texel, fitTexture, cutBrush, subtract, isValid, type Plane, type Solid } from './geom.ts';
 import { stay, turnAbout } from './spin.ts';
@@ -75,10 +76,11 @@ export class Build {
   /** Can any part of this side be seen? */
   exposed(o: Brush, v: V3[], n: V3): boolean {
     const c = mul(v.reduce<V3>((a, p) => add(a, p), [0, 0, 0]), 1 / v.length), at = [c, ...v.map(p => add(mul(p, 0.8), mul(c, 0.2)))].map(p => mad(p, n, 0.5)), b = boxOf(at), left = new Set(at);
-    for (const x of this.doc.objs.values()) { if (x.id === o.id || (x.t !== 'brush' && x.t !== 'smart')) continue; const g = geo(x); if ([0, 1, 2].some(k => g.box.min[k] > b.max[k] || g.box.max[k] < b.min[k])) continue; for (const { s, faces, gen } of g.solids) { if (gen?.hole || faces.every(f => isTool(f.tex) && !/^common\/caulk$/i.test(f.tex))) continue; for (const p of left) if (s.planes.every(q => dot(q.n, p) <= q.d)) left.delete(p); if (!left.size) return false; } } return true;
+    for (const x of this.doc.objs.values()) { if (x.id === o.id || (x.t !== 'brush' && x.t !== 'smart' && x.t !== 'stones')) continue; const g = geo(x); if ([0, 1, 2].some(k => g.box.min[k] > b.max[k] || g.box.max[k] < b.min[k])) continue; for (const { s, faces, gen } of g.solids) { if (gen?.hole || faces.every(f => isTool(f.tex) && !/^common\/caulk$/i.test(f.tex))) continue; for (const p of left) if (s.planes.every(q => dot(q.n, p) <= q.d)) left.delete(p); if (!left.size) return false; } } return true;
   }
   moved(o: Obj, m: M3, d: V3, turn = 0): Obj {
     const go = (p: V3) => add(apply(m, p), d); if (o.t === 'brush') return { ...o, faces: o.faces.map(f => transformFace(f, m, d)) }; if (o.t === 'patch') return { ...o, pts: o.pts.map(q => ({ ...q, p: go(q.p) })) }; if (o.t === 'terrain') return moveTerrain(o, m, d);
+    if (o.t === 'stones') return { ...o, data: moveMasonry(o.data, go) };
     if (o.t === 'smart') { const b = structuredClone(o.data), f = (p: V2): V2 => { const q = go([...p, 0]); return [Math.round(q[0] * 8) / 8, Math.round(q[1] * 8) / 8]; }; b.pts = b.pts.map(f); b.z += d[2]; b.inner = b.inner.map(w => ({ ...w, a: f(w.a), b: f(w.b) })); b.stairs = b.stairs.map(s => ({ ...s, at: f(s.at), dir: (s.dir + turn) & 3 })); return { ...o, data: b }; }
     if (o.t === 'ent') { const p = originOf(o); if (!p) return o; let e = withKey(o, 'origin', go(p).map(num).join(' ')); if (m !== ID && modelOf(o)) return withFacing(e, times(m, facingOf(o))); if (turn) { const a = get(e, 'angles')?.split(/\s+/).map(Number); if (a?.length === 3) e = withKey(e, 'angles', [a[0], (a[1] + turn * 90) % 360, a[2]].join(' ')); else if (Number(get(e, 'angle') || 0) >= 0) e = withKey(e, 'angle', String((Number(get(e, 'angle') || 0) + turn * 90) % 360)); } return e; } return o;
   }
@@ -119,7 +121,7 @@ export class Build {
   /** Cuts the shape of some brushes out of all others they reach into. Gives how many were cut. */
   carve(t: Tx, s: Brush[]): number { const own = new Set(s.map(o => o.id)), b = s.map(o => geo(o).box).reduce(join); let n = 0; for (const o of [...this.doc.objs.values()]) { if (o.t !== 'brush' || own.has(o.id)) continue; const g = geo(o).box; if (g.min.some((v, i) => v >= b.max[i]) || g.max.some((v, i) => v <= b.min[i])) continue; let parts = [o.faces], hit = false; for (const c of s) parts = parts.flatMap(p => { const r = subtract(p, c.faces); if (r) hit = true; return r || [p]; }); if (!hit) continue; n++; t.del(o.id); for (const f of parts) t.add<Brush>({ t: 'brush', ent: o.ent, g: o.g, cut: o.cut, faces: f }); } return n; }
   /** Buildings become ordinary brushes and doors. */
-  explode(t: Tx, s: Smart[]): number[] { const ids: number[] = []; for (const o of s) { for (const b of brushesOf(o.data)) ids.push(t.add<Brush>({ t: 'brush', ent: o.ent, g: o.g, faces: b.faces }).id); for (const d of doorsOf(o.data)) { const e = t.add<Entity>({ t: 'ent', kv: d.kv }).id; for (const f of [d.leaf, d.hinge]) ids.push(t.add<Brush>({ t: 'brush', ent: e, g: o.g, faces: f }).id); } t.del(o.id); } return ids; }
+  explode(t: Tx, s: (Smart | Stones)[]): number[] { const ids: number[] = []; for (const o of s) { const g = o.g || (o.t === 'stones' ? this.freshGroup('Garden wall') : undefined); for (const b of plainOf(o)) ids.push(t.add<Brush>({ t: 'brush', ent: o.ent, ...(g ? { g } : {}), faces: b.faces }).id); if (o.t === 'stones') { t.del(o.id); continue; } for (const d of doorsOf(o.data)) { const e = t.add<Entity>({ t: 'ent', kv: d.kv }).id; for (const f of [d.leaf, d.hinge]) ids.push(t.add<Brush>({ t: 'brush', ent: e, g: o.g, faces: f }).id); } t.del(o.id); } return ids; }
   /** Brushes and curves become the body of an entity such as a door or trigger. */
   toEntity(t: Tx, l: Item[], cls: string): number { let id = 0; id = t.add<Entity>({ t: 'ent', kv: [['classname', cls]] }).id; const old = new Set(l.map(o => o.ent)); for (const o of l) t.set({ ...o, ent: id }); for (const e of old) if (e !== this.doc.world && !this.doc.kids(e).length) t.del(e); return id; }
   toWorld(t: Tx, l: Obj[]) { const old = new Set<number>(); for (const o of l) if (o.t !== 'ent' && o.ent !== this.doc.world) { old.add(o.ent); t.set({ ...o, ent: this.doc.world }); } for (const e of old) if (!this.doc.kids(e).length) t.del(e); }

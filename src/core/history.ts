@@ -4,6 +4,7 @@
  */
 import { parseMap, writeFace, writeItem, type Obj, type Entity, type Item, type Face, type Group } from './map.ts';
 import type { CutWall, Gap } from './cutwall.ts';
+import { cleanMasonry, stonesOf, type Masonry } from './masonry.ts';
 import { frame, along, floorZ, fitOpening, generate, brushesOf, type Building } from './building.ts';
 import type { V2, V3 } from './vec.ts';
 
@@ -89,6 +90,7 @@ function building(v: unknown): Building {
   const r: Building = { n: int(b.n), z: at(b.z), pts, st, h: nu(b.h, 8, 4096), t: nu(b.t, 1, 512), roof: b.roof === 'flat' || b.roof === 'gable' || b.roof === 'hip' ? b.roof : bad('a roof is unknown'), rh: nu(b.rh, 0, 8192), tex: names(b.tex), paint: names(b.paint), inner: arr(b.inner, 2000).map(x => { const w = rec(x); return { id: int(w.id), s: int(w.s, 0, 40), a: v2(w.a, at), b: v2(w.b, at) }; }), open: arr(b.open, 2000).map(x => { const o = rec(x); return { id: int(o.id), k: key(o.k), kind: kindOf(o.kind), u: at(o.u), w: nu(o.w, 1, 8192), h: nu(o.h, 1, 8192), sill: at(o.sill), ...(o.leaf ? { leaf: leafOf(o.leaf) } : {}) }; }), stairs: arr(b.stairs, 200).map(x => { const s = rec(x); return { id: int(s.id), s: int(s.s, 0, 40), at: v2(s.at, at), dir: int(s.dir, 0, 3), w: nu(s.w, 8, 2048) }; }) };
   try { generate(r); } catch { bad('a building cannot be built'); } return r;
 }
+const masonry = (v: unknown): Masonry => { const m = cleanMasonry(v); if (!m) return bad('a wall is damaged'); try { stonesOf(m); } catch { bad('a wall cannot be built'); } return m; };
 const LONG = 4 << 20;
 /** The one object a piece of map text holds. The text is the truth, not what the file claims about it. */
 function fromText(raw: unknown, t: string): Item | null { if (typeof raw !== 'string' || raw.length > LONG || /\x00/.test(raw)) return null; try { const m = parseMap(`{\n"classname" "worldspawn"${raw}\n}\n`), o = m.objs[1]; return m.objs.length === 2 && o.t === t && o.raw === raw ? o as Item : null; } catch { return null; } }
@@ -102,6 +104,7 @@ export function clean(v: unknown, walls: CutWall[]): Obj {
   const kid = { ...base, ent: int(o.ent, 1) }, t = o.t; if (o.raw !== undefined && typeof t === 'string') { const p = fromText(o.raw, t); if (p) return { ...p, ...kid } as Obj; if (t === 'unknown') bad('an object is unknown'); }
   if (t === 'brush') return { ...kid, t, faces: faces(o.faces) };
   if (t === 'smart') return { ...kid, t, data: building(o.data) };
+  if (t === 'stones') return { ...kid, t, data: masonry(o.data) };
   if (t === 'patch') { const w = int(o.w, 3, 257), h = int(o.h, 3, 257), pts = arr(o.pts, 70000).map(x => { const p = rec(x); return { p: v3(p.p), uv: v2(p.uv) }; }); if (pts.length !== w * h) bad('a patch is incomplete'); return { ...kid, t, tex: tex(o.tex), w, h, c: flag(o.c), f: flag(o.f), v: nu(o.v), ext: str(o.ext, /^[^"{}()\r\n\x00-\x1f]*$/, 400), pts }; }
   if (t === 'terrain') { const w = int(o.w, 2, 257), h = int(o.h, 2, 257), heights = arr(o.heights, 70000).map(at); if (heights.length !== w * h) bad('a terrain is incomplete'); return { ...kid, t, w, h, flags: flag(o.flags), origin: v3(o.origin), heights, marks: arr(o.marks, 70000).map(m => str(m, /^[\w\s()./+-]*$/, 400)), cells: arr(o.cells, 70000).map(x => { const c = rec(x); return { flags: v2(c.flags), tex: tex(c.tex), shift: v2(c.shift), rot: nu(c.rot), size: nu(c.size), scale: v2(c.scale), c: flag(c.c), f: flag(c.f), v: nu(c.v), ext: str(c.ext, /^[^"{}()\r\n\x00-\x1f]*$/, 400) }; }) }; }
   return bad('an object is unknown');

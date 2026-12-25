@@ -85,6 +85,12 @@ wall". Open the same map in the editor to see every change as it happens. Everyt
 undo it. It takes its own pictures with an invisible Chrome, Edge or Chromium; no tab has to be open. **Stop** in the same window
 keeps it from changing anything. It never replaces a saved map unless you ask for that, and starts the game only if you allow it.
 
+## Garden walls
+
+The **Wall** tool (B) lays walls of real stones. Drag a line or click corner by corner, then choose the type (field stones, rubble, flat slabs,
+cut stone, brick, plaster) and the stone on the right. A wall stays one object: drag its corners, add gates and collapsed spots, change
+height, stone size or how crooked it is, and the stones are laid again. **Medium** and **Simple** save blocks in walls that are long or far away.
+
 ## New textures for a map
 
 1. **Menu > Textures > Export .zip** collects every picture the open map uses, with a list of what each one is for (`textures.csv`) and

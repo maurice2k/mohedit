@@ -4,7 +4,8 @@ import { facingOf } from './facing.ts';
 import { withLooks, type ModelMesh } from './model.ts';
 import { originOf, type Doc } from './doc.ts';
 import { get, isTool, type Obj, type Entity, type Face } from './map.ts';
-import { generate, type GenBrush } from './building.ts';
+import { type GenBrush } from './building.ts';
+import { partsOf, wallEdges } from './masonry.ts';
 import { fieldRay } from './terrain.ts';
 import { isBroken, solid, solidOf, planeOf, texel, patchMesh, terrainMesh, rayPlanes, rayBox, rayMesh, type Solid, type Mesh } from './geom.ts';
 import { add, sub, dot, apply, norm, boxOf, emptyBox, join, mul, type V3, type Box, type M3 } from './vec.ts';
@@ -19,15 +20,15 @@ export const broken = (o: Obj) => o.t === 'brush' && isBroken(solid(o));
 export function geo(o: Obj): Geo {
   const c = cache.get(o); if (c) return c; let g: Geo = NONE;
   if (o.t === 'brush' && broken(o)) g = { ...NONE, box: boxOf(o.faces.flatMap(f => f.p)) }; /* the game does not have it, so nothing is drawn, hit or lit */
-  else if (o.t === 'brush' || o.t === 'smart') {
-    const list = o.t === 'brush' ? [{ s: solid(o), faces: o.faces }] : generate(o.data).map(b => ({ s: solidOf(b.faces.map(planeOf)), faces: b.faces, gen: b })), by = new Map<string, Chunk>(); let edges: number[] = [];
-    for (const { s, faces, gen } of list as Geo['solids']) { if (gen?.hole) continue; edges = edges.concat(edgesOf(s)); for (const p of s.polys) { const f = faces[p.face], t = see(f.tex), at = texel(f, p.n); let k = by.get(t); if (!k) by.set(t, k = { tex: t, pos: [], nrm: [], uv: [], idx: [], two: false }); const n = k.pos.length / 3; for (const v of p.v) { k.pos.push(...v); k.nrm.push(...p.n); k.uv.push(...at(v)); } for (let i = 1; i < p.v.length - 1; i++) k.idx.push(n, n + i, n + i + 1); } }
-    g = { box: list.reduce((b, l) => join(b, l.s.box), emptyBox()), chunks: [...by.values()], edges, solids: list, mesh: [] };
+  else if (o.t === 'brush' || o.t === 'smart' || o.t === 'stones') {
+    const list = o.t === 'brush' ? [{ s: solid(o), faces: o.faces }] : partsOf(o).map(b => ({ s: solidOf(b.faces.map(planeOf)), faces: b.faces, gen: b })), by = new Map<string, Chunk>(); let edges: number[] = [];
+    for (const { s, faces, gen } of list as Geo['solids']) { if (gen?.hole) continue; if (o.t !== 'stones') edges = edges.concat(edgesOf(s)); for (const p of s.polys) { const f = faces[p.face], t = see(f.tex), at = texel(f, p.n); let k = by.get(t); if (!k) by.set(t, k = { tex: t, pos: [], nrm: [], uv: [], idx: [], two: false }); const n = k.pos.length / 3; for (const v of p.v) { k.pos.push(...v); k.nrm.push(...p.n); k.uv.push(...at(v)); } for (let i = 1; i < p.v.length - 1; i++) k.idx.push(n, n + i, n + i + 1); } }
+    g = { box: list.reduce((b, l) => join(b, l.s.box), emptyBox()), chunks: [...by.values()], edges: o.t === 'stones' ? wallEdges(o.data) : edges, solids: list, mesh: [] };
   } else if (o.t === 'patch') { const m = { ...patchMesh(o), tex: see(o.tex) }, e: number[] = []; for (let i = 0; i < o.w; i++) for (let j = 0; j < o.h; j++) { const a = o.pts[i * o.h + j].p; if (i < o.w - 1) e.push(...a, ...o.pts[(i + 1) * o.h + j].p); if (j < o.h - 1) e.push(...a, ...o.pts[i * o.h + j + 1].p); } g = { box: m.box, chunks: [{ ...m, two: true }], edges: e, solids: [], mesh: [m] }; }
   else if (o.t === 'terrain') { const m = terrainMesh(o).map(x => ({ ...x, tex: see(x.tex) })), e: number[] = [], P = (i: number, j: number) => [o.origin[0] + i * 64, o.origin[1] + j * 64, o.origin[2] + o.heights[j * o.w + i]]; for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) { if (i < o.w - 1 && j % 4 === 0) e.push(...P(i, j), ...P(i + 1, j)); if (j < o.h - 1 && i % 4 === 0) e.push(...P(i, j), ...P(i, j + 1)); } g = { box: m.reduce((b, x) => join(b, x.box), emptyBox()), chunks: m.map(x => ({ ...x, two: false })), edges: e, solids: [], mesh: m }; }
   cache.set(o, g); return g;
 }
-export const texturesOf = (o: Obj): string[] => o.t === 'brush' ? o.faces.map(f => f.tex) : o.t === 'smart' ? generate(o.data).flatMap(b => b.faces.map(f => f.tex)) : o.t === 'patch' ? [o.tex] : o.t === 'terrain' ? o.cells.map(c => c.tex) : [];
+export const texturesOf = (o: Obj): string[] => o.t === 'brush' ? o.faces.map(f => f.tex) : o.t === 'smart' || o.t === 'stones' ? partsOf(o).flatMap(b => b.faces.map(f => f.tex)) : o.t === 'patch' ? [o.tex] : o.t === 'terrain' ? o.cells.map(c => c.tex) : [];
 export const modelOf = (e: Entity) => { const m = get(e, 'model'); if (!m || !/\.tik$/i.test(m)) return null; const anim = get(e, 'testanim'); return withLooks(m, { anim: anim?.toLowerCase() === 'idle' ? undefined : anim, weapon: get(e, 'gun'), headmodel: get(e, 'headmodel'), headskin: get(e, 'headskin') }); };
 export function pose(e: Entity): { at: V3; r: M3; k: number } { return { at: originOf(e) || [0, 0, 0], r: facingOf(e), k: Number(get(e, 'scale')) || 1 }; }
 /** What has to be looked up in the game's files. */

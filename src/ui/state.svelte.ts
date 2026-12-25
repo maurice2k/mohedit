@@ -3,7 +3,7 @@ import type { Fog } from '../core/sky.ts';
 import type { Shape } from '../core/shapes.ts';
 import type { CurveShape } from '../core/curves.ts';
 import { isMac, keyNames, shortcut } from '../core/keynames.ts';
-export type Tool = 'select' | 'push' | 'turn' | 'corners' | 'build' | 'inner' | 'door' | 'window' | 'stairs' | 'block' | 'cut' | 'trim' | 'paint' | 'entity' | 'curve' | 'terrain';
+export type Tool = 'select' | 'push' | 'turn' | 'corners' | 'build' | 'inner' | 'door' | 'window' | 'stairs' | 'block' | 'cut' | 'trim' | 'paint' | 'entity' | 'curve' | 'terrain' | 'mason';
 export type ViewKind = '3d' | 'top' | 'front' | 'side';
 export const ui = $state({ rev: 0,
   /** What the Curves tool draws next. `run`: '' is how the shape usually runs, 'along' lies, 'under' lies open above, 'up' stands. */

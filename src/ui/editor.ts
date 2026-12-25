@@ -20,7 +20,7 @@ import { texCurves } from '../core/curves.ts';
 import { Shaper } from './shape.ts';
 import { LandTool } from './terrain.ts';
 import { shapeBrushes, SHAPES } from '../core/shapes.ts';
-import { densityOf, withDensity, parseMap, latin1, toLatin1, get, withKey, num, isTool, type Brush, type Entity, type Face, type Item, type MapFile, type Obj, type Patch, type Smart } from '../core/map.ts';
+import { densityOf, withDensity, parseMap, latin1, toLatin1, get, withKey, num, isTool, type Brush, type Entity, type Face, type Item, type MapFile, type Obj, type Patch, type Smart, type Stones } from '../core/map.ts';
 import * as B from '../core/building.ts';
 import { nextCorner, type Corner } from '../core/outline.ts';
 import { backIn } from '../core/facing.ts';
@@ -31,6 +31,7 @@ import { gripsOf, keyOf, reshape } from '../core/corners.ts';
 import { Build, ID, yard, toWall, pushWall, detailed, type Rest } from '../core/build-tools.ts';
 import { angleAt, along, ringPoints, wrap } from '../core/spin.ts';
 import { Finder } from './find.ts';
+import { MasonTool } from './mason.ts';
 import { add, sub, mul, mad, dot, cross, norm, len, clamp, snap, anglesToMatrix, boxOf, emptyBox, join, type V2, type V3, type M3, type Box } from '../core/vec.ts';
 
 export const TOOLS: [Tool, string, string][] = [
@@ -49,7 +50,8 @@ export const TOOLS: [Tool, string, string][] = [
   ['paint', 'Texture', 'Click a face to select it, Shift+click adds more. Click a texture below to put it there. Alt+click paints directly.'],
   ['entity', 'Entity', 'Pick something below, then click where it should go. Drag anything already placed to move it. Lamps and switches turn their back to the wall by themselves; Option puts other things on a wall.'],
   ['curve', 'Curves', 'Click a curve and drag its points: orange ones lie on the surface, white ones pull it. A line of the net moves a whole row. Shift moves up and down, Shift+click and Shift+drag pick several. They catch on the grid and on corners nearby; Option (Alt) lets them pass. To draw a new one, pick a shape on the right.'],
-  ['terrain', 'Terrain', 'Make ground with hills and shape it.']];
+  ['terrain', 'Terrain', 'Make ground with hills and shape it.'],
+  ['mason', 'Wall', 'A garden wall of real stones. Drag a straight wall, or click corner by corner: the stones are laid by themselves. Click the last corner again to finish, or the first one to close the ring. Orange points move corners, white ones add some.']];
 type Ray = { o: V3; d: V3 };
 interface Drag { /** It began in the box of the selection, not on the thing itself. */ boxed?: boolean; /** The corners being pulled, the point held, corners of others to catch on, and the last way that worked. */ grip?: { keys: Set<string>; p: V3; near: V3[]; good: V3; why: string }; /** Which ring is dragged: its axis, middle and size, the point to turn around, and how far it has come. */ turn?: { k: number; c: V3; r: number; hub: V3; from: number | null; last: number; sum: number; way: V2 }; x: number; y: number; moved: boolean; button: number; kind: string; from?: V3; hit?: Hit | null; pivot?: V3; du?: number; dz?: number; axis?: V3; up?: boolean; id?: number; face?: number; key?: string; end?: V3; off?: V2; wall?: boolean; /** The surface a thing sat on when it was grabbed. */ sat?: V3; put?: boolean; marks?: Mark[]; /** What a click without dragging selects. */ under?: Hit | null; rails?: Rail[]; sub?: boolean; back?: number[]; whole?: boolean; gap?: { w: CutWall; g: Gap }; last?: Built }
 /** One direction of a move: how far the moved things reach along it, their edges, and every surface square to it. */
@@ -71,13 +73,13 @@ export class Editor {
   /** What tools do to a map, without mouse and screen. */
   private tools = new Build(this.doc, this.world.space, (o, d, x) => this.world.pick(o, d, { ...x, all: true }));
   /** Drawing and reshaping curved patches. */
-  curves!: CurveTool;
+  curves!: CurveTool; mason!: MasonTool;
   /** Mirror, scale, hollow, merge. */
   shape = new Shaper(this, this.tools);
   constructor() {
-    this.curves = new CurveTool(this);
+    this.curves = new CurveTool(this); this.mason = new MasonTool(this);
     this.scene.background = new THREE.Color('#b7c8ce'); this.flat.background = new THREE.Color('#dcd8c8'); this.scene.add(new THREE.HemisphereLight('#eef4f8', '#9a957e', 2.7)); this.sun.position.set(-0.5, -0.8, 1); this.scene.add(this.sun, this.world.root, this.world.halos); this.over.add(this.find.arrows, this.land.group); this.over.add(this.glow, this.sel3, this.guide, this.pad, this.tmp, this.leak, ...this.rings, this.dots); this.over.children.forEach(c => { c.frustumCulled = false; c.renderOrder = 9; });
-    this.over.add(...this.curves.things);
+    this.over.add(...this.curves.things, this.mason.dots);
     const g = new THREE.BufferGeometry(); this.gridLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2d3420', transparent: true, opacity: 0.22, depthWrite: false })); this.gridLines.frustumCulled = false; this.flat.add(this.world.wires); this.cam.up.set(0, 0, 1); this.world.wires.children.forEach(c => c.frustumCulled = false);
     this.as.redraw = () => { this.dirty = true; ui.loading = 0; }; this.doc.changed = ids => { const soon = this.land.later(ids); if (ui.live && !soon) this.live.change(ids); if (ids.includes(this.doc.world)) void this.air(); if (ui.lit && ids.length) { this.hideLit(); say('Back to the editing view. The baked light shows the map as it was compiled.'); } if (!soon) this.world.change(ids); this.refreshSel(); void this.fetchFor(ids); this.changed(); };
   }
@@ -176,7 +178,7 @@ export class Editor {
   private setCam(asp: number) { this.cam.position.set(...this.pos); this.cam.lookAt(...add(this.pos, this.dir())); this.cam.aspect = asp; this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld(); }
   private setOrtho(v: ViewKind, asp: number, z: number) { const c = this.ortho, F = 30000; c.top = z / 2; c.bottom = -z / 2; c.left = -z / 2 * asp; c.right = z / 2 * asp; c.near = 1; c.far = F * 2; const a = this.at; if (v === 'front') { c.up.set(0, 0, 1); c.position.set(a[0], -F, a[2]); c.lookAt(a[0], 0, a[2]); } else if (v === 'side') { c.up.set(0, 0, 1); c.position.set(F, a[1], a[2]); c.lookAt(0, a[1], a[2]); } else { c.up.set(0, 1, 0); c.position.set(a[0], a[1], F); c.lookAt(a[0], a[1], 0); } c.updateProjectionMatrix(); c.updateMatrixWorld(); }
   private grid(v: ViewKind, asp: number, zoom: number) { const l: number[] = [], g = ui.grid; if (v === '3d') { const s = Math.max(64, g), c = [snap(this.pos[0], s * 8), snap(this.pos[1], s * 8)], R = 32; for (let i = -R; i <= R; i++) l.push(c[0] + i * s, c[1] - R * s, 0.5, c[0] + i * s, c[1] + R * s, 0.5, c[0] - R * s, c[1] + i * s, 0.5, c[0] + R * s, c[1] + i * s, 0.5); } else { let s: number = g; while (zoom / s > 120) s *= 2; const H = zoom / 2 + s, W = H * Math.max(1, asp) + s, [i, j] = [0, 1, 2].filter(k => k !== AXIS[v]), a = this.at, P = (x: number, y: number) => { const p: V3 = [0, 0, 0]; p[i] = x; p[j] = y; p[AXIS[v]] = v === 'front' ? 20000 : -20000; return p; }; for (let x = Math.ceil((a[i] - W) / s) * s; x <= a[i] + W; x += s) l.push(...P(x, a[j] - H), ...P(x, a[j] + H)); for (let y = Math.ceil((a[j] - H) / s) * s; y <= a[j] + H; y += s) l.push(...P(a[i] - W, y), ...P(a[i] + W, y)); } this.gridLines.geometry.dispose(); this.gridLines.geometry = lines(l); }
-  private render(v: ViewKind, asp: number, z: number) { this.clip.constant = this.world.show.cut === null ? 1e6 : this.world.show.cut + 0.5; const s = v === '3d' ? this.scene : this.flat, cut = this.clip.constant; if (v !== '3d') this.clip.constant = 1e6; this.grid(v, asp, z); this.showRings(); this.showDots(); this.curves.show(); s.add(this.gridLines, this.over); if (v === '3d') { this.setCam(asp); this.world.root.visible = !this.litRoot; GAMMA.value = this.litRoot || ui.live ? 1 / this.bright : 1; if (ui.live) { this.world.hush(true); this.live.eye = [...this.pos]; this.live.held = !!this.drag; } this.gridLines.visible = !this.litRoot && !ui.live; if (this.litRoot || ui.live) { this.sky.group.position.set(...this.pos); s.add(this.sky.group); } else s.remove(this.sky.group); this.ren.render(s, this.cam); this.gridLines.visible = true; } else { this.setOrtho(v, asp, z); this.world.wires.children.forEach(c => c.frustumCulled = false); this.ren.render(s, this.ortho); } this.clip.constant = cut; }
+  private render(v: ViewKind, asp: number, z: number) { this.clip.constant = this.world.show.cut === null ? 1e6 : this.world.show.cut + 0.5; const s = v === '3d' ? this.scene : this.flat, cut = this.clip.constant; if (v !== '3d') this.clip.constant = 1e6; this.grid(v, asp, z); this.showRings(); this.showDots(); this.curves.show(); this.mason.show(); s.add(this.gridLines, this.over); if (v === '3d') { this.setCam(asp); this.world.root.visible = !this.litRoot; GAMMA.value = this.litRoot || ui.live ? 1 / this.bright : 1; if (ui.live) { this.world.hush(true); this.live.eye = [...this.pos]; this.live.held = !!this.drag; } this.gridLines.visible = !this.litRoot && !ui.live; if (this.litRoot || ui.live) { this.sky.group.position.set(...this.pos); s.add(this.sky.group); } else s.remove(this.sky.group); this.ren.render(s, this.cam); this.gridLines.visible = true; } else { this.setOrtho(v, asp, z); this.world.wires.children.forEach(c => c.frustumCulled = false); this.ren.render(s, this.ortho); } this.clip.constant = cut; }
   private draw() {
     this.world.flush(!this.drag?.moved || ui.view !== '3d'); const { w, h } = this.size(), r = this.ren; r.setScissorTest(false); r.setViewport(0, 0, w, h); r.clear(); this.render(ui.view, w / h, this.zoom);
     const a = this.inset.getBoundingClientRect(), b = this.el.getBoundingClientRect(); if (a.width) { r.setScissorTest(true); const x = a.left - b.left, y = b.bottom - a.bottom; r.setScissor(x, y, a.width, a.height); r.setViewport(x, y, a.width, a.height); r.clear(); const keep = this.at; if (ui.view === '3d') { const d = this.dir(); this.at = [this.pos[0] + d[0] * 300, this.pos[1] + d[1] * 300, 0]; } this.render(ui.view === '3d' ? 'top' : '3d', a.width / a.height, 2200); this.at = keep; r.setScissorTest(false); }
@@ -233,7 +235,7 @@ export class Editor {
   private showMatches(ids: Iterable<number>) {
     const only = [...ids], thing = only.length === 1 ? this.doc.objs.get(only[0]) : null; if (thing && this.rests(thing)) return this.showPad(null, this.touching(thing));
     const own = new Set(ids), mine = [...own].flatMap(i => { const o = this.doc.objs.get(i); return o && o.t !== 'ent' ? geo(o).solids.filter(x => !x.gen?.hole) : []; }), out = new Map<string, V3[]>(); if (!mine.length) return this.showPad(null); const b = mine.map(x => x.s.box).reduce(join);
-    for (const o of this.doc.objs.values()) { if (own.has(o.id) || (o.t !== 'brush' && o.t !== 'smart') || this.world.hide.has(o)) continue; const g = geo(o); if ([0, 1, 2].some(k => g.box.min[k] > b.max[k] + 0.1 || g.box.max[k] < b.min[k] - 0.1)) continue; for (const x of g.solids) { if (x.gen?.hole || x.faces.every(f => isTool(f.tex) && !/^common\/caulk$/i.test(f.tex))) continue; for (const m of mine) for (const v of matches(m.s, x.s)) out.set(v.map(p => p.map(c => Math.round(c)).join()).join(' '), v); } }
+    for (const o of this.doc.objs.values()) { if (own.has(o.id) || (o.t !== 'brush' && o.t !== 'smart' && o.t !== 'stones') || this.world.hide.has(o)) continue; const g = geo(o); if ([0, 1, 2].some(k => g.box.min[k] > b.max[k] + 0.1 || g.box.max[k] < b.min[k] - 0.1)) continue; for (const x of g.solids) { if (x.gen?.hole || x.faces.every(f => isTool(f.tex) && !/^common\/caulk$/i.test(f.tex))) continue; for (const m of mine) for (const v of matches(m.s, x.s)) out.set(v.map(p => p.map(c => Math.round(c)).join()).join(' '), v); } }
     this.showPad(null, [...out.values()]);
   }
   /** The sides of a thing that lie on a surface. */
@@ -243,13 +245,13 @@ export class Editor {
     return out;
   }
   private showPad(r: V3[] | null, polys: V3[][] = r ? [r] : [], color = '#1fbf4a') { (this.pad.material as THREE.MeshBasicMaterial).color.set(color); this.pad.geometry.dispose(); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(polys.flatMap(v => v.slice(2).flatMap((p, i) => [...v[0], ...v[i + 1], ...p])), 3)); this.pad.geometry = g; this.dirty = true; }
-  select(ids: number[], face: { id: number; face: number } | null = null, part: { id: number; ref: B.Ref } | null = null) { this.find.reveal(ids); this.doc.sel = { ids: new Set(ids), face, faces: face ? [face] : [], part }; this.spin.entry = null; this.picked.clear(); this.curves.forget(); this.showPad(null); this.refreshSel(); ui.rev++; }
+  select(ids: number[], face: { id: number; face: number } | null = null, part: { id: number; ref: B.Ref } | null = null) { this.find.reveal(ids); this.doc.sel = { ids: new Set(ids), face, faces: face ? [face] : [], part }; this.spin.entry = null; this.picked.clear(); this.curves.forget(); this.mason.forget(); this.showPad(null); this.refreshSel(); ui.rev++; }
   setTool(t: Tool) { this.cancel(); ui.grab = false; const was = ui.tool; ui.tool = t; say(TOOLS.find(x => x[0] === t)![2]); if (t === 'terrain' || was === 'terrain') this.land.show(t === 'terrain'); if (this.doc.sel.face && t !== 'paint') this.select([...this.doc.sel.ids]);
     this.refreshSel(); }
   setView(v: ViewKind) { this.cancel(); if (v !== '3d' && ui.view === '3d') { const b = this.world.selBox(this.doc.sel), d = this.dir(); this.at = b ? mul(add(b.min, b.max), 0.5) : mad(this.pos, d, 400); } ui.view = v; this.world.wireDirty = true; this.dirty = true; }
   setShow() { Object.assign(this.world.show, { helpers: ui.helpers, brushes: ui.brushes, models: ui.models, cut: ui.cut }); this.world.recolor(); this.dirty = true; }
   cancel() {
-    this.curves.cancel(); this.find.drop();
+    this.curves.cancel(); this.mason.cancel(); this.find.drop();
     if (this.drag?.moved && ['move', 'part', 'push', 'set', 'slide', 'turn', 'grip'].includes(this.drag.kind)) { this.doc.reset(); this.doc.end(''); this.changed(); } this.land.cancel(); this.drag = null; this.draft = null; if (this.tag) this.clearTmp(); if (this.band) this.band.hidden = true; }
 
   /* ---- pointer ---- */
@@ -267,7 +269,7 @@ export class Editor {
     this.cv.focus(); try { this.cv.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } const d: Drag = { x: e.clientX, y: e.clientY, moved: false, button: this.button(e), kind: '' }, T = ui.tool, sel = this.doc.sel;
     if (d.button) { const h = ui.view === '3d' ? this.pick(e) : null; this.drag = { ...d, kind: e.button === 1 || ui.view !== '3d' ? 'pan' : e.shiftKey ? 'pan' : 'look', pivot: h?.p, hit: h }; return; }
     if (this.draft?.pull) return;
-    if (T === 'curve') return this.curves.down(e, d);
+    if (T === 'curve') return this.curves.down(e, d); if (!this.draft && this.mason.down(e, d)) return;
     if (T === 'terrain') { if (this.land.down(e)) { this.drag = { ...d, kind: 'land' }; return; } const h = this.pick(e); this.drag = { ...d, kind: ui.view === '3d' ? 'orbit' : 'pan', button: -2, pivot: h?.p || this.point(e, 0) || mad(this.pos, this.dir(), 600) }; return; }
     if (T === 'paint' && !e.shiftKey && this.land.paint(this.pick(e))) return;
     if (T === 'build' || T === 'block') {
@@ -329,7 +331,7 @@ export class Editor {
     if (D && ['look', 'orbit', 'pan'].includes(D.kind)) { if (!D.moved) return; D.x = e.clientX; D.y = e.clientY; const { h } = this.size();
       if (D.kind === 'pan') { if (ui.view === '3d') { const s = clamp(D.pivot ? len(sub(D.pivot, this.pos)) : 900, 60, 6000) / h * 1.25, f = this.dir(), r: V3 = [Math.sin(this.yaw), -Math.cos(this.yaw), 0], u = cross(r, f); this.pos = mad(mad(this.pos, r, -dx * s), u, dy * s); } else { const k = this.zoom / h, [i, j] = [0, 1, 2].filter(n => n !== AXIS[ui.view]); this.at[i] -= dx * k; this.at[j] += dy * k; } }
       else { const a = -dx * 0.005, np = clamp(this.pitch - dy * 0.005, -1.55, 1.55); if (D.pivot && D.kind === 'orbit') { const v = sub(this.pos, D.pivot), f0 = this.basis(), l = [dot(v, f0[0]), dot(v, f0[1]), dot(v, f0[2])]; this.yaw += a; this.pitch = np; const f = this.basis(); this.pos = add(D.pivot, add(mul(f[0], l[0]), add(mul(f[1], l[1]), mul(f[2], l[2])))); } else { this.yaw += a; this.pitch = np; } } this.dirty = true; return; }
-    if (ui.tool === 'curve' && this.curves.move(e)) return;
+    if (ui.tool === 'curve' && this.curves.move(e)) return; if (this.mason.move(e)) return;
     if (ui.tool === 'terrain') { if (!D || D.kind === 'land') this.land.move(e); return; }
     if (this.draft) { const f = this.draft; if (f.pull) { f.y0 ??= e.clientY; const blk = f.kind === 'block', g = blk ? ui.grid : 8; f.h = clamp(snap((blk ? 64 : 128) + (f.y0 - e.clientY) * 0.7, g), blk ? g : 96, blk ? 2048 : 256); this.showDraft(f); this.showTag(e, 'Height ' + f.h); return; } const p3 = this.point(e, f.z); if (!p3) return; const p = this.g2(p3); if (D?.kind === 'rect' && D.moved && !(f.kind === 'block' && ui.shape === 'free')) { this.showTmp(loop(rectOf(f.pts[0], p), f.z)); this.showTag(e, `${Math.abs(p[0] - f.pts[0][0])} × ${Math.abs(p[1] - f.pts[0][1])}`); } else this.showCorner(e, f, [p3[0], p3[1]]); return; }
     if (ui.tool === 'door' || ui.tool === 'window') { const o = this.openingAt(e); if (o) { this.showTmp(openingEdges(o.b, o.f, o.o), o.bad); this.showTag(e, o.bad ? 'No room here' : `${o.o.w} × ${o.o.h}`); return; } const h = this.holeAt(e); if (h) { this.showTmp(prismEdges(h.r.foot, h.r.z, h.r.z + h.r.h), !!h.r.why); this.showTag(e, h.r.why || `${h.r.w} × ${h.r.h}, ${Math.round(h.r.depth)} deep`); } else this.clearTmp(); return; }
@@ -356,7 +358,7 @@ export class Editor {
   private up(e: PointerEvent) {
     const D = this.drag; this.drag = null;
     /* A click inside the box means what is under the mouse there, only a drag means the box. */ if (D?.boxed && !D.moved) { this.doc.end(''); this.through = true; try { this.down(e); this.up(e); } finally { this.through = false; } return; }
-    if (ui.tool === 'curve' && this.curves.up(e, D)) return;
+    if (ui.tool === 'curve' && this.curves.up(e, D)) return; if (this.mason.up(e, D)) return;
     if (this.draft?.pull && !D) { if (!this.button(e)) this.commitDraft(); return; } if (!D) return;
     if (D.kind === 'land') return this.land.up(e);
     if (D.kind === 'band') { this.band.hidden = true; const sel = this.doc.sel.ids; if (!D.moved && ui.tool === 'paint') { if (D.hit) this.also(D.hit); return; } if (!D.moved) { const o = D.hit && this.doc.objs.get(D.hit.id); if (o?.g && this.inside(o.g.id)) this.select([...sel, ...this.part(o)]); else if (D.hit) this.select([...sel, ...this.groupOf(this.doc.objs.get(D.hit.id)!, e.altKey)]); return; } const l = this.framed(D.x, D.y, e.clientX, e.clientY, e.altKey), all = new Set([...sel, ...l]); this.select([...all]); say(l.length ? `${all.size} selected. Drag one of them to move them all, Shift+drag moves them up and down.` : 'Nothing lies completely inside that frame.'); return; }
@@ -489,7 +491,7 @@ export class Editor {
     return all.map(o => ({ o, on: o.t === 'patch' ? new Set<number>() : some.length ? new Set(some.filter(f => f.id === o.id).map(f => f.face)) : this.sides(o, all.length === 1) })).filter(x => x.o.t === 'patch' || x.on.size);
   }
   private retex(label: string, fn: (f: Face, o: Brush) => Face, patch?: (o: Patch) => Patch, h?: Hit) { const l = this.goal(h); if (!l.length) return; this.doc.edit(label, t => { for (const { o, on } of l) if (o.t === 'patch') { if (patch) t.set(patch(o)); } else t.set({ ...o, faces: o.faces.map((f, i) => on.has(i) ? fn(f, o) : f) }); }); }
-  private paint(h: Hit) { const o = this.doc.objs.get(h.id)!; if (o.t === 'brush' || o.t === 'patch') this.retex('Texture', f => ({ ...f, tex: ui.tex }), p => ({ ...p, tex: ui.tex }), h); else if (o.t === 'smart' && h.gen) { const k = h.gen.k[h.face]; if (!k || k[1] === 'hidden') return; const b = structuredClone(o.data); if (k[1] === 'leaf') { for (const x of b.open) if (x.leaf && (ui.scope !== 'face' || 'leaf' + x.id === k[0])) x.leaf.tex = ui.tex; } else if (ui.scope !== 'face') { for (const g of B.generate(b)) for (const [a, c] of g.k) if (c === k[1]) delete b.paint[a]; b.tex[k[1]] = ui.tex; } else b.paint[k[0]] = ui.tex; this.doc.edit('Texture', t => t.set({ ...o, data: b })); } }
+  private paint(h: Hit) { const o = this.doc.objs.get(h.id)!; if (o.t === 'stones') this.mason.paint(o, h); else if (o.t === 'brush' || o.t === 'patch') this.retex('Texture', f => ({ ...f, tex: ui.tex }), p => ({ ...p, tex: ui.tex }), h); else if (o.t === 'smart' && h.gen) { const k = h.gen.k[h.face]; if (!k || k[1] === 'hidden') return; const b = structuredClone(o.data); if (k[1] === 'leaf') { for (const x of b.open) if (x.leaf && (ui.scope !== 'face' || 'leaf' + x.id === k[0])) x.leaf.tex = ui.tex; } else if (ui.scope !== 'face') { for (const g of B.generate(b)) for (const [a, c] of g.k) if (c === k[1]) delete b.paint[a]; b.tex[k[1]] = ui.tex; } else b.paint[k[0]] = ui.tex; this.doc.edit('Texture', t => t.set({ ...o, data: b })); } }
   useTexture(t: string) { if (this.find.picks(t)) return; ui.tex = t; const s = this.doc.sel, set = (f: Face) => ({ ...f, tex: t }), pset = (p: Patch) => ({ ...p, tex: t }); if (s.face) this.retex('Texture', set, pset); else if (ui.tool === 'paint' && this.doc.selected().some(o => o.t === 'brush' || o.t === 'patch')) this.retex('Texture', set, pset); else if (ui.tool !== 'block' && ui.tool !== 'terrain') { this.setTool('paint'); say('Alt+click a surface to paint it, or click a face to select it first.'); } }
   editFace(fn: (f: Face) => Face) { this.retex('Texture position', fn); }
   /** Units between light points on the chosen faces; 0 is the normal amount, null if there is nothing to choose for. */
@@ -559,7 +561,7 @@ export class Editor {
   /** What of the selection can turn about axis k, or null with a word why not. */
   private turnable(k: number, deg: number): Obj[] | null {
     const l = this.doc.selected().filter(o => o.id !== this.doc.world); if (!l.length) return null; const no = (s: string) => { say(s); return null; };
-    if ((k !== 2 || deg % 90) && l.some(o => o.t === 'terrain')) return no('Terrain only turns about the vertical, and by 90°.'); if (k !== 2 && l.some(o => o.t === 'smart')) return no('Buildings can only be turned, not tipped. "Turn into brushes" lifts that.');
+    if ((k !== 2 || deg % 90) && l.some(o => o.t === 'terrain')) return no('Terrain only turns about the vertical, and by 90°.'); if (k !== 2 && l.some(o => o.t === 'smart' || o.t === 'stones')) return no('Buildings and garden walls can only be turned, not tipped. "Turn into brushes" lifts that.');
     if (deg % 90 && l.some(o => o.t === 'smart' && o.data.stairs.length)) return no('A building with stairs only turns by 90°. "Turn into brushes" lifts that.'); return l;
   }
   /** The point a turn goes around: the spot of a single thing, else the middle, on the grid of 8 where possible. */
@@ -591,7 +593,7 @@ export class Editor {
   private hot = -1;
   private ringOf(): { c: V3; r: number; axes: number[] } | null {
     if (ui.tool !== 'turn') return null; const D = this.drag; if (D?.kind === 'turn' && D.turn) return { c: D.turn.c, r: D.turn.r, axes: [D.turn.k] }; const b = this.world.selBox(this.doc.sel); if (!b) return null; const c = mul(add(b.min, b.max), 0.5), far = ui.view === '3d' ? len(sub(c, this.pos)) : this.zoom;
-    const l = this.doc.selected(), flat = l.some(o => o.t === 'smart'); const land = l.some(o => o.t === 'terrain'); return { c, r: Math.max(len(sub(b.max, b.min)) * 0.55, far * (ui.view === '3d' ? 0.1 : 0.08)), axes: (ui.view === '3d' ? [0, 1, 2] : [AXIS[ui.view]]).filter(k => k === 2 || (!flat && !land)) };
+    const l = this.doc.selected(), flat = l.some(o => o.t === 'smart' || o.t === 'stones'); const land = l.some(o => o.t === 'terrain'); return { c, r: Math.max(len(sub(b.max, b.min)) * 0.55, far * (ui.view === '3d' ? 0.1 : 0.08)), axes: (ui.view === '3d' ? [0, 1, 2] : [AXIS[ui.view]]).filter(k => k === 2 || (!flat && !land)) };
   }
   private showRings() { const R = this.ringOf(); this.rings.forEach((m, k) => { m.visible = !!R && R.axes.includes(k); if (!R) return; m.position.set(...R.c); m.scale.setScalar(R.r); const on = this.hot === k || this.drag?.kind === 'turn'; (m.material as THREE.MeshBasicMaterial).opacity = on ? 1 : 0.6; m.scale.z = on ? R.r * 1.6 : R.r; }); }
   /** Where a point of the map is on the screen. */
@@ -609,21 +611,21 @@ export class Editor {
   duplicate() { const s = this.doc.selected(); if (!s.length) return; const inner = !!s[0].g && this.inside(s[0].g.id); let ids: number[] = []; this.doc.edit('Duplicate', t => { ids = this.tools.copy(t, s, s.some(o => o.t === 'terrain') ? [Math.max(64, ui.grid), Math.max(64, ui.grid), 0] : [ui.grid, ui.grid, 0], inner); }); this.select(ids); say('The copy is selected. Drag it into place.'); }
   dropAll(t: Tx, ids: number[]) { this.tools.drop(t, ids.map(i => this.doc.objs.get(i)!).filter(Boolean)); }
   remove() { const s = this.doc.selected(), p = this.doc.sel.part, gap = this.gapSelected(); if (!s.length) return; if (gap) return this.editGap(gap.w.id, gap.g.i, () => null); if (p) { const r = p.ref; if (r.o !== undefined) this.smart(p.id, 'Delete opening', b => { b.open = b.open.filter(o => o.id !== r.o); }); else if (r.stair !== undefined) this.smart(p.id, 'Delete stairs', b => { b.stairs = b.stairs.filter(x => x.id !== r.stair); }); else if (r.k?.[0] === 'i') this.smart(p.id, 'Delete wall', b => { b.inner = b.inner.filter(w => 'i' + w.id !== r.k); b.open = b.open.filter(o => o.k !== r.k); }); else return say('Outer walls belong to the building. Choose "Whole building" to delete it.'); this.select([p.id]); return; } this.doc.edit('Delete', t => this.tools.drop(t, s)); this.select([]); }
-  explode() { const s = this.doc.selected().filter((o): o is Smart => o.t === 'smart'), out: { ids: number[] } = { ids: [] }; this.doc.edit('Turn into brushes', t => { out.ids = this.tools.explode(t, s); }); this.select(out.ids); }
+  explode() { const s = this.doc.selected().filter((o): o is Smart | Stones => o.t === 'smart' || o.t === 'stones'), out: { ids: number[] } = { ids: [] }; this.doc.edit('Turn into brushes', t => { out.ids = this.tools.explode(t, s); }); this.select(out.ids); }
   carve() { const s = this.doc.selected().filter((o): o is Brush => o.t === 'brush'); if (!s.length) return; let n = 0; this.doc.edit('Cut out', t => { n = this.tools.carve(t, s); }); say(n ? `${n} brush${n > 1 ? 'es' : ''} cut. Delete or move the selected brush to see the hole.` : 'The selected brush does not overlap another one.'); }
   undo() { this.hist.undo().catch(e => { if (e.message) fail('Not undone. ' + e.message); }); }
   redo() { this.hist.redo().catch(e => { if (e.message) fail('Not redone. ' + e.message); }); }
   private key(e: KeyboardEvent) {
     const k = e.key.toLowerCase(), t = e.target as HTMLElement; if (document.querySelector('dialog[open]')) return; if (t.matches?.('input,select,textarea') && k !== 'escape') return; const c = e.metaKey || e.ctrlKey; if (c) { if (k === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); } else if (k === 'y') { e.preventDefault(); this.redo(); } else if (k === 'd') { e.preventDefault(); this.duplicate(); } else if (k === 'g') { e.preventDefault(); if (e.shiftKey) this.ungroup(); else this.group(); } return; }
-    if (ui.tool === 'curve' && this.curves.key(k, e)) { this.dirty = true; return; } if (k === 'c') return this.setTool('curve');
+    if (ui.tool === 'curve' && this.curves.key(k, e)) { this.dirty = true; return; } if (this.mason.key(k, e)) { this.dirty = true; return; } if (k === 'c') return this.setTool('curve');
     if (k === 'm' && !this.drag && !this.draft) return this.shape.mirror();
     if (/^(w|a|s|d|q|e|arrow\w+|shift)$/.test(k)) { if (!e.repeat) this.tapS = k === 's' && !this.keys.size && !this.drag && !this.draft ? performance.now() : 0; this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return; } if (k === 'escape') { (document.activeElement as HTMLElement)?.blur?.(); if (this.draft || this.drag) this.cancel(); else if (this.doc.selected()[0]?.g && this.inside(this.doc.selected()[0].g!.id)) this.select(this.members(this.doc.selected()[0].g!.id)); else if (this.doc.sel.ids.size) this.select([]); else this.setTool('select'); return; }
-    if (k === 'enter' && this.draft && t === this.cv) { if (this.draft.pull) this.commitDraft(); else if (this.draft.pts.length > 2) this.finish(this.draft.pts); } else if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (this.draft && !this.draft.pull && this.draft.pts.length > 1) this.draft.pts.pop(); else if (!this.draft) this.remove(); } else if (k === 'f') this.frame(); else if (k === 'r' && e.shiftKey && !this.draft && ui.tool !== 'stairs') this.rotate('tip'); else if (k === 'r') { if (ui.tool === 'stairs') this.stairDir = (this.stairDir + 1) & 3; else if (this.draft) { ui.rise = (ui.rise + 1) & 3; if (this.draft.pull && this.draft.kind === 'block') this.showDraft(this.draft); } else this.rotate(); } else if (k === '[' || k === ']') ui.grid = clamp(k === '[' ? ui.grid / 2 : ui.grid * 2, 1, 256); else { const i = '12tv34567890-=cg'.indexOf(k); if (i >= 0 && TOOLS[i]) this.setTool(TOOLS[i][0]); }
+    if (k === 'enter' && this.draft && t === this.cv) { if (this.draft.pull) this.commitDraft(); else if (this.draft.pts.length > 2) this.finish(this.draft.pts); } else if (k === 'delete' || k === 'backspace') { e.preventDefault(); if (this.draft && !this.draft.pull && this.draft.pts.length > 1) this.draft.pts.pop(); else if (!this.draft) this.remove(); } else if (k === 'f') this.frame(); else if (k === 'r' && e.shiftKey && !this.draft && ui.tool !== 'stairs') this.rotate('tip'); else if (k === 'r') { if (ui.tool === 'stairs') this.stairDir = (this.stairDir + 1) & 3; else if (this.draft) { ui.rise = (ui.rise + 1) & 3; if (this.draft.pull && this.draft.kind === 'block') this.showDraft(this.draft); } else this.rotate(); } else if (k === '[' || k === ']') ui.grid = clamp(k === '[' ? ui.grid / 2 : ui.grid * 2, 1, 256); else { const i = '12tv34567890-=cgb'.indexOf(k); if (i >= 0 && TOOLS[i]) this.setTool(TOOLS[i][0]); }
     this.dirty = true;
   }
 }
 const GLOW = 1600, DOING: Record<string, string> = { move: 'moves something', set: 'moves something', push: 'pushes a face', turn: 'turns something', grip: 'moves corners', slide: 'moves an opening', part: 'changes a building' };
-Object.assign(DOING, { curve: 'reshapes a curve', bend: 'bends a curve' });
+Object.assign(DOING, { stone: 'changes a garden wall', curve: 'reshapes a curve', bend: 'bends a curve' });
 const lines = (l: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(l, 3)); return g; };
 /** The matching surface, the pushed face, and the shortest way between their corners. */
 const guideLines = (a: V3[], b: V3[]) => { let best: [V3, V3] = [a[0], b[0]], d = Infinity; for (const p of a) for (const q of b) { const l = len(sub(p, q)); if (l < d) { d = l; best = [p, q]; } } const ring = (v: V3[]) => v.flatMap((p, i) => [...p, ...v[(i + 1) % v.length]]); return [...ring(a), ...ring(b), ...best[0], ...best[1]]; };

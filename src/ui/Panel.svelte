@@ -9,6 +9,7 @@
   import More from './More.svelte';
   import Shape from './Shape.svelte';
   import Terrain from './Terrain.svelte';
+  import Mason from './Mason.svelte';
   import type { Gap } from '../core/cutwall.ts';
   import { SHAPES, type Shape as Form } from '../core/shapes.ts';
   import { get, touched, DETAIL, type Brush, type Entity, type Smart } from '../core/map.ts';
@@ -65,7 +66,8 @@
   {#if k === 'door'}{@render leaf(ui.leaf.on ? ui.leaf : null, l => { if (l) Object.assign(ui.leaf, { on: true, tex: l.tex, double: !!l.double, right: !!l.right }); else ui.leaf.on = false; })}{/if}
 </section>{/if}
 {#if ui.tool === 'curve'}<Curves {ed} />{/if}
-{#if ui.tool === 'terrain'}<Terrain {ed} />
+{#if ui.tool === 'mason' || s.one?.t === 'stones'}<Mason {ed} />{#if s.group}<section>{@render grp()}</section>{/if}{#if s.one}<Shape {ed} upright />{/if}
+{:else if ui.tool === 'terrain'}<Terrain {ed} />
 {:else if !s.sel.length}
   <section><h2>Map settings</h2><span class="mut">Nothing selected</span></section>
   {#if s.world}<section><Keys {ed} ent={s.world} /></section>{/if}
@@ -113,7 +115,7 @@
   <div class="acts"><button onclick={() => ed.explode()}>Turn into brushes</button></div></section>
   <Shape {ed} upright />
 {:else}
-  <section><div class="head"><div><h2>{s.ent ? get(s.ent, 'classname') : s.sel.length === 1 ? { brush: 'Brush', patch: 'Curved patch', terrain: 'Terrain', smart: 'Building', unknown: 'Unknown object', ent: '' }[s.one!.t] : `${s.sel.length} objects`}</h2><span class="mut">{size.join(' × ')} units</span></div>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{#if s.brushes.length}{@render tool('carve', 'Cut out of others', PIC.carve, () => ed.carve())}{/if}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>
+  <section><div class="head"><div><h2>{s.ent ? get(s.ent, 'classname') : s.sel.length === 1 ? { brush: 'Brush', patch: 'Curved patch', terrain: 'Terrain', smart: 'Building', stones: 'Garden wall', unknown: 'Unknown object', ent: '' }[s.one!.t] : `${s.sel.length} objects`}</h2><span class="mut">{size.join(' × ')} units</span></div>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{#if s.brushes.length}{@render tool('carve', 'Cut out of others', PIC.carve, () => ed.carve())}{/if}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>
   {@render grp()}{#if s.brushes.some(broken)}<p>Not closed on all sides: the game leaves this out. It can only be deleted.</p>{/if}
   {#if s.wall}<p>Wall with {s.wall.open.length} opening{s.wall.open.length > 1 ? 's' : ''}. Click again to pick one brush.</p><div class="acts"><button onclick={() => ed.forgetWall(s.wall!.id)}>Make ordinary brushes</button></div>{/if}
   {#if s.brushes.length}<label class="check"><input type="checkbox" checked={detail} onchange={e => ed.setDetail(e.currentTarget.checked)} />Detail, does not split the map</label>{/if}</section>

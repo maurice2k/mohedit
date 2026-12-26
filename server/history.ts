@@ -49,6 +49,7 @@ export function history(x: Around) {
   }
   function take(data: Uint8Array, extra: string, pak = '') { const tmp = join(x.work, `opening-${randomUUID()}.tmp`), p = adopt(data, tmp), name = p.meta.name, n = p.steps.size - 1; if (pak) p.set({ pak }); else if (p.meta.pak && !x.game.paks.some(q => q.name === p.meta.pak)) p.set({ pak: '' }); p.close(); let key = `w:${name}~${stamp()}`; for (let i = 2; existsSync(x.rooms.fileOf(key)); i++) key = `w:${name}~${stamp()}-${i}`; renameSync(tmp, x.rooms.fileOf(key)); return { key, note: (n ? `Opened with its history of ${n} step${n > 1 ? 's' : ''}.` : 'Opened. It came without earlier steps.') + extra }; }
   return {
+    /** Textures and models that are nowhere to be found. */ missing: (objs: Obj[], look: string) => needs(objs, look).missing,
     list: () => listDir(x.work, /\.mohedit$/i).map(f => ({ ...f, path: f.path.replace(/\.mohedit$/i, '') })),
     async handle(k: string, body: () => Promise<Buffer>, file = ''): Promise<unknown> {
       const js = async () => { const b = JSON.parse((await body()).toString('utf8')); return { b, r: x.rooms.at(String(b.key)) }; };

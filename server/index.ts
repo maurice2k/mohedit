@@ -23,6 +23,7 @@ import { attach } from './live.ts';
 import { accept } from './ws.ts';
 import { Game as Running, checkPlace } from './remote.ts';
 import { holeIn } from './hole.ts';
+import { Check, CHECK } from './check.ts';
 import { findMohmap, geometryStep, lightSteps, runMohmap, saysWhich, leakPath, plainJpeg } from './mohmap.ts';
 import { expandTik, parseTik } from '../src/core/model.ts';
 import { NEW, Textures } from './textures.ts';
@@ -99,6 +100,7 @@ async function tellLeak(say: (s: string) => void, line: number[][], objs: Obj[] 
 const lookOf = (key: string) => { try { return key ? rooms.at(key).look : ''; } catch { return ''; } };
 const objsOf = (key: string): Obj[] | null => { try { return key ? [...rooms.at(key).doc.objs.values()] : null; } catch { return null; } };
 async function compile(r: ServerResponse, name: string, text: string, quality: string, objs: Obj[] | null = null, look = '') {
+  await noCheck();
   if (job) throw new Bad('Another map is being compiled.', 409); const no = noEA(); if (no) throw new Bad(no);
   job = { proc: null, name, stop: false }; const me = job, began = Date.now(); r.setHeader('content-type', 'text/plain; charset=utf-8'); const say = (s: string) => { if (!r.writableEnded) r.write(s + '\n'); }; r.on('close', () => { if (!r.writableEnded) stopJob(); });
   try {
@@ -113,6 +115,7 @@ async function compile(r: ServerResponse, name: string, text: string, quality: s
 }
 /** mohmap: a program of its own that works like EA's tools, without Wine. */
 async function compileMohmap(r: ServerResponse, name: string, text: string, quality: string, legacy = false, objs: Obj[] | null = null, look = '') {
+  await noCheck();
   if (job) throw new Bad('Another map is being compiled.', 409); const exe = findMohmap(here); if (!exe.path) throw new Bad(exe.hint);
   const me: Job = job = { proc: null, name, stop: false }, began = Date.now(); r.setHeader('content-type', 'text/plain; charset=utf-8'); const say = (s: string) => { if (!r.writableEnded) r.write(s + '\n'); }; r.on('close', () => { if (!r.writableEnded) stopJob(); });
   try {
@@ -121,6 +124,14 @@ async function compileMohmap(r: ServerResponse, name: string, text: string, qual
     const { leak } = await go(geometryStep(quality, text, legacy)); if (!existsSync(base + '.bsp')) throw new Error('Geometry failed: mohmap wrote no file.'); if (leak && existsSync(base + '.lin')) await tellLeak(say, leakPath(readFileSync(base + '.lin', 'latin1')), objs); for (const s of lightSteps(quality, leak, legacy)) await go(s); if (me.stop) throw new Error('Stopped.');
     const to = join(USER, 'main/maps/editor', name + '.bsp'); copyFileSync(base + '.bsp', to + '.tmp'); renameSync(to + '.tmp', to); say(`@done ${Math.max(1, Math.round((Date.now() - began) / 1000))}`);
   } catch (e) { say('@fail ' + (e as Error).message); } finally { job = null; r.end(); }
+}
+/** The check of a map, see check.ts. A real compile does not wait for it. */
+let checking: Check | null = null;
+async function noCheck() { while (checking) { const c = checking; c.stop(); await c.over; if (checking === c) checking = null; } }
+async function check(r: ServerResponse, key: string, name: string) {
+  await noCheck(); const room = rooms.at(key), look = lookOf(key), say = (l: string) => { if (!r.writableEnded) r.write(l + '\n'); }; r.setHeader('content-type', 'text/plain; charset=utf-8');
+  const c = checking = new Check({ objs: [...room.doc.objs.values()], text: room.doc.text(), look, name, world: room.doc.world }, { assets, classes: l => assets.classes(l), here, root, build: BUILD, missing: hist.missing, taken: n => game.paks.some(p => p.stock && [...p.files.keys()].some(f => f.startsWith('maps/') && f.endsWith(`/${n.toLowerCase()}.bsp`))), put: (text, l) => { put(join(BUILD, 'main/maps', CHECK + '.map'), toLatin1(text)); buildFolder(text, true, l); } }, say, !job);
+  r.on('close', () => { if (!r.writableEnded) c.stop(); }); try { await c.over; } finally { if (checking === c) checking = null; if (!r.writableEnded) r.end(); }
 }
 function stopJob() { if (!job) return; job.stop = true; job.proc?.kill(); if (!WIN) execFile('pkill', ['-f', `${win(BUILD)}/main/maps/${job.name}.map`], () => {}); }
 const runner = new Running(); runner.ended = log => writeFileSync(join(DATA, 'play.log'), log);
@@ -241,6 +252,7 @@ async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     case 'GET version': return json(r, { app: 'mohedit', ready: true, version: release?.version || 'dev', update: await latest(), page: release?.repo ? `https://github.com/${release.repo}/releases/latest` : '' });
     case 'GET folder': return json(r, { folder: root, next: settings().game || '', fixed: !!process.env.MOH_DIR });
     case 'POST folder': { if (process.env.MOH_DIR) throw new Bad('MOH_DIR decides which folder is used.'); const d = gameRoot((await readBody(q)).toString('utf8', 0, 4096)), no = gameTrouble(d); if (no) throw new Bad(no); keep({ game: d }); return json(r, { folder: d, now: d === resolve(root) }); }
+    case 'POST check': return check(r, g('key'), mapName(g('name')));
     case 'POST stop': stopJob(); return json(r, { ok: true });
     case 'POST play': await play(mapName(g('name')), g('dm') === '1', (await readBody(q)).toString('latin1', 0, 400), g('key')); return json(r, { ok: true });
     case 'GET game/status': return json(r, runner.status());

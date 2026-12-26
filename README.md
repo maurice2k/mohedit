@@ -140,6 +140,18 @@ show. Objects stand still: skeletons and animations are left out. The game's fil
 Claude and Codex can do this too (`save_object`, `my_objects`, `object_to_blocks`, `export_model`, `import_model`, `replace_model`), with
 files in your map folder.
 
+## Check a map before you share it
+
+**Check map**, in the arrow menu next to **Compile and play**, looks for mistakes and says what would make the map faster:
+
+- **Must fix:** leaks, missing or stuck player starts, missing textures and models, objects the game cannot take.
+- **Looks or plays wrong:** things in walls or in the air, lamps inside walls, parts that flicker, no light, a name that belongs to a map of the game.
+- **Makes it faster:** places from which too much is drawn, no view distance, large curves that are finer than needed.
+
+**Show** goes to the place, and some hints have a button that fixes them in one step you can undo. **Ignore** hides a hint for this map.
+The check also runs when you export a `.pk3`, but it never stops you. It compiles without light in the background and leaves your last playable version alone.
+Triangle counts are estimates and upper limits.
+
 ## Good to know
 
 - The programs are not signed, so Windows or your virus scanner may ask before running them. If the map compiler `mohmap` is blocked, the

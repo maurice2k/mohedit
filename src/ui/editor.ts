@@ -181,6 +181,15 @@ export class Editor {
   }
 
   /* ---- camera ---- */
+  /** Selects things and goes where they can be seen: not behind a wall, and not below the floor. */
+  lookOver(ids: number[]) {
+    this.find.reveal(ids, true); this.select(ids); const b = this.world.selBox(this.doc.sel); if (!b || ui.view !== '3d') return this.frame(); const c = mul(add(b.min, b.max), 0.5), half = mul(sub(b.max, b.min), 0.5), far = Math.max(72, len(half) * 2.6), skip = new Set(ids); let best: V3 | null = null, most = -1;
+    for (let i = 0; i < 12; i++) for (const up of [0.35, 0.8, 0]) { const a = i * Math.PI / 6, d = norm([Math.cos(a), Math.sin(a), up]), out = Math.min(...[0, 1, 2].map(k => Math.abs(d[k]) < 1e-3 ? Infinity : half[k] / Math.abs(d[k]))) + 2, from = mad(c, d, out), h = this.world.space.pick(from, d, { real: true, things: true, skip }), back = this.world.space.pick(mad(c, d, far), mul(d, -1), { real: true, things: true, skip }), t = Math.min(far - out, (h?.t ?? Infinity) - 6); if (t < 4) continue;
+      /* Nothing in the way back either: a ray that begins inside a wall does not notice it. */ const free = !back || back.t > far - out - 1 || h; const s = t + (free ? 1000 : 0) - (up === 0 ? 20 : 0); if (s > most) { most = s; best = mad(from, d, t); } }
+    if (!best) return this.frame(); this.pos = best; this.lookAt(c); this.at = [...c]; this.zoom = len(half) * 4; this.dirty = true;
+  }
+  /** Stands at a place and looks to one side, `yaw` in degrees. */
+  lookFrom(p: V3, yaw: number) { if (ui.view !== '3d') this.setView('3d'); this.pos = [...p]; this.yaw = yaw * Math.PI / 180; this.pitch = 0; this.at = [...p]; this.dirty = true; }
   private dir(): V3 { return [Math.cos(this.yaw) * Math.cos(this.pitch), Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch)]; }
   private lookAt(p: V3) { const d = sub(p, this.pos); this.yaw = Math.atan2(d[1], d[0]); this.pitch = clamp(Math.atan2(d[2], Math.hypot(d[0], d[1])), -1.55, 1.55); }
   home() { const s = [...this.doc.objs.values()].filter((o): o is Entity => o.t === 'ent' && /^info_player_(start|deathmatch|allied)$/.test(get(o, 'classname') || '') && !!originOf(o)).sort((a, b) => /start/.test(get(a, 'classname')!) ? -1 : 1)[0]; const p = s ? originOf(s)! : [0, 0, 0] as V3, small = this.doc.objs.size < 60, a = Number(s && get(s, 'angle') || 0) * Math.PI / 180; if (small) { this.pos = add(p, [-250, -520, 420]); this.lookAt(add(p, [100, 400, 40])); } else { this.pos = add(p, [0, 0, 82]); this.yaw = a; this.pitch = 0; } this.at = [...p]; this.zoom = 2400; this.dirty = true; }

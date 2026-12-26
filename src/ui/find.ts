@@ -48,7 +48,7 @@ export class Finder {
   private under(e: PointerEvent): Entity | null { const h = this.h.pick(e), o = h && this.ed.doc.objs.get(h.id); return o ? entOf(this.ed.doc, o) : null; }
   /** Ends placing and linking. */
   drop() { if (this.carry || this.linking) { this.carry = this.from = null; this.linking = ui.linking = false; this.h.clear(); } }
-  panel(k: typeof ui.panel) { if (k && ui.panel === k) (document.querySelector('#findtext') as HTMLInputElement | null)?.select(); ui.panel = k; ui.history = k ? '' : ui.history; }
+  panel(k: typeof ui.panel) { if (k && ui.panel === k) (document.querySelector('#findtext') as HTMLInputElement | null)?.select(); ui.panel = k; if (k) { ui.history = ''; ui.check = false; } }
 
   /* ---- hiding ---- */
   private get hide() { return this.ed.world.hide; }

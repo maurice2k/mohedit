@@ -23,9 +23,13 @@
   import Script from './Script.svelte';
   import Menu from './Menu.svelte';
   import Settings from './Settings.svelte';
+  import Check from './Check.svelte';
+  import { Checker } from './check.svelte.ts';
   import { importFile, lastKey } from './history.ts';
   const ed = new Editor();
-  (window as unknown as { ed: Editor }).ed = ed;
+  (window as unknown as { ed: Editor }).ed = ed; const check = new Checker(ed);
+  $effect(() => { void ui.key; untrack(() => check.forget()); });
+  function checkMap() { if (!page('map')) return; ui.panel = ''; ui.history = ''; ui.check = true; if (!check.done || check.old) void check.run(fileName()); }
   let view: HTMLElement, cv: HTMLCanvasElement, inset: HTMLElement, tag: HTMLElement, openDlg: HTMLDialogElement, saveDlg: HTMLDialogElement, runDlg: HTMLDialogElement, fileIn: HTMLInputElement;
   type Tool = 'ea' | 'mohmap';
   type List = { maps: FileInfo[]; sources: FileInfo[]; autosave: FileInfo[]; work: FileInfo[]; compiled: FileInfo[]; rooms: RoomInfo[] };
@@ -61,7 +65,7 @@
   /* Another map has other holes. */ $effect(() => { void ui.key; hole = null; });
   const toHole = () => { if (!page('map')) return; runDlg.close(); ed.showHole(hole!); };
   async function compile() {
-    if (!ed.leave()) return; log = []; step = 'Starting'; pct = ''; running = true; done = leaks = stopped = false; hole = null; ed.showLeak([]); await ed.hist.flush().catch(() => {}); const at = ed.map.head, name = (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60);
+    if (!ed.leave()) return; void check.halt(); log = []; step = 'Starting'; pct = ''; running = true; done = leaks = stopped = false; hole = null; ed.showLeak([]); await ed.hist.flush().catch(() => {}); const at = ed.map.head, name = (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60);
     try { const r = await post('compile?' + q({ name, key: ui.key, quality, tool, ...(tool === 'mohmap' && legacy ? { legacy: '1' } : {}) }), toLatin1(ed.map.text()) as BodyInit), rd = r.body!.getReader(), dec = new TextDecoder(); let rest = ''; for (;;) { const { value, done: end } = await rd.read(); if (end) break; const l = (rest + dec.decode(value, { stream: true })).split('\n'); rest = l.pop()!; const keep: string[] = []; for (const s of l) { if (s.startsWith('@step ')) { step = s.slice(6); pct = ''; keep.push('', step); } else if (s.startsWith('@pct ')) pct = s.slice(5); else if (s.startsWith('@note ')) keep.push(s.slice(6)); else if (s.startsWith('@done')) { done = true; step = `Finished in ${s.slice(6)} seconds`; } else if (s.startsWith('@fail ')) step = s.slice(6); else if (s.startsWith('@leak ')) { leaks = true; ed.showLeak(JSON.parse(s.slice(6))); keep.push('The map leaks: something inside can see the void. The red line leads to the hole.'); } else if (s.startsWith('@hole ')) { hole = JSON.parse(s.slice(6)); keep.push(hole!.text); } else keep.push(s); } log = [...log, ...keep].slice(-1500); queueMicrotask(() => logEl?.scrollTo(0, 1e9)); } }
     catch (e) { step = (e as Error).message; } if (done) await ed.hist.compiled(at, quality, name).catch(() => {}); await look(); running = false;
   }
@@ -103,7 +107,7 @@
 <header>
   <Menu id="mainmenu" label="Menu" cls="ib gh">{#snippet face()}<svg viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>{/snippet}{#snippet children(close)}
     {@render item('new', 'New', '', run(async () => { if (safe()) await ed.newMap(); }), close)}{@render item('open', 'Open…', 'Cmd+O', showOpen, close)}{@render item('save', 'Save', 'Cmd+S', () => save(false), close)}{@render item('saveas', 'Save as…', 'Shift+Cmd+S', () => save(true), close)}<hr />
-    {@render item('findbtn', 'Find…', 'Cmd+F', () => { page('map'); ed.find.panel(ui.panel ? '' : 'find'); }, close, !!ui.panel)}{@render item('history', 'History', '', () => { page('map'); ui.panel = ''; ui.history = ui.history ? '' : 'steps'; }, close, !!ui.history)}<hr />
+    {@render item('findbtn', 'Find…', 'Cmd+F', () => { page('map'); ed.find.panel(ui.panel ? '' : 'find'); }, close, !!ui.panel)}{@render item('history', 'History', '', () => { page('map'); ui.panel = ''; ui.check = false; ui.history = ui.history ? '' : 'steps'; }, close, !!ui.history)}<hr />
     {@render item('claudebtn', 'Claude', '', () => void claude.show(), close)}{@render item('scriptbtn', 'Script', '', () => void script.show(), close)}{@render item('texturesbtn', 'Textures…', '', () => void pictures.show(), close)}{@render item('objectsbtn', 'Objects', '', () => page('objects'), close, ui.page === 'objects')}<hr />
     {@render item('settingsbtn', 'Settings…', 'Cmd+,', () => void settings.show(), close)}{/snippet}</Menu>
   <h1 title={ui.pak}>{ui.name || 'untitled'}</h1>{#if ui.dirty}<span class="mut">Unsaved</span>{/if}
@@ -118,6 +122,7 @@
   <div class="go"><button class="hot" id="run" disabled={running} title={`Compiles the map and starts the game with it. ${short('Cmd+Enter')}`} onclick={() => void go(true)}><svg class="s" viewBox="0 0 16 16"><path d="M4.5 2.8v10.4l8.5-5.2z" fill="currentColor" /></svg>{running ? 'Compiling' : 'Compile and play'}</button>
     <Menu id="runmore" label="More ways to compile and play" cls="hot" right width={230}>{#snippet face()}{@render down()}{/snippet}{#snippet children(close)}
       {#if !running}{@render item('runplay', 'Compile and play', 'Cmd+Enter', () => void go(true), close)}{@render item('runonly', 'Compile only', 'Cmd+B', () => void go(false), close)}{@render item('runlast', 'Play last compile', 'Shift+Cmd+Enter', again, close)}<hr />{/if}
+      {@render item('checkbtn', 'Check map', '', checkMap, close, ui.check)}
       {@render item('runset', 'Quality, log, export…', '', showRun, close)}{/snippet}</Menu></div>
 </header>
 <div class="map" inert={ui.page !== 'map'}>
@@ -133,7 +138,7 @@
   {#if ui.hidden.length}<div class="hidden" role="status"><span>Hidden: {ui.hidden.slice(0, 4).join(', ')}{ui.hidden.length > 4 ? ` and ${ui.hidden.length - 4} more` : ''}</span><button id="showall" title="Shift+H" onclick={() => ed.find.showAll()}>Show everything</button></div>{/if}
   <button class="inset" bind:this={inset} onclick={() => ed.setView(ui.view === '3d' ? 'top' : '3d')}><span>{ui.view === '3d' ? 'Top' : '3D'}</span></button>
 </main>
-<aside aria-label="Properties">{#if ui.panel}<section><Find {ed} /></section>{:else if ui.history}<section><History {ed} /></section>{:else}<Panel {ed} />{/if}</aside>
+<aside aria-label="Properties">{#if ui.check}<section><Check {check} mapName={fileName} /></section>{:else if ui.panel}<section><Find {ed} /></section>{:else if ui.history}<section><History {ed} /></section>{:else}<Panel {ed} />{/if}</aside>
 <Strip {ed} all={() => page('objects')} />
 </div>
 {#if ui.page === 'objects'}<div class="notes">{#if ui.error}<div class="hint bad" role="alert">{ui.error}<button aria-label="Close" onclick={() => { ui.error = ''; }}>×</button></div>{:else if ui.busy || note}<div class="hint" role="status">{ui.busy || note}</div>{/if}{@render states()}</div>{/if}
@@ -167,7 +172,7 @@
 <LoadObject {ed} bind:this={glb} />
 <SaveObject {ed} />
 <Pictures {ed} bind:this={pictures} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
-<Share {ed} bind:this={share} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
+<Share {ed} {check} showCheck={checkMap} bind:this={share} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
 <style>
   header{grid-area:top;--h:28px;position:relative;z-index:20;display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}header>:global(*){flex:none}header button{white-space:nowrap}h1{font-size:13px;font-weight:600;margin:0 2px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header .gap{flex:1 1 0}#tomap{margin-left:6px}#toobjects{margin-right:4px}.grid{display:flex;gap:6px;align-items:center}.grid select{width:58px;padding:0 4px}
   header :global(.ib){display:inline-flex;align-items:center;justify-content:center;width:28px;padding:0}header :global(.gh){border-color:transparent;background:none}header :global(.gh:hover:not(:disabled)){background:var(--over)}header :global(.dd::after){content:'';display:inline-block;margin:0 0 2px 7px;border:4px solid transparent;border-top-color:currentColor;transform:translateY(3px)}header :global(.marked){border-color:var(--hot)}

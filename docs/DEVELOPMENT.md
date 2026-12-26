@@ -132,7 +132,7 @@ only the brushes. If another program changes them, they stay plain brushes when 
   Parts of different entities do not count, since scripts show one and hide the other. The second set of a curve that was thickened twice goes as a whole: it is found by repeating what the tool did.
 - **Check map** (`src/core/hints.ts` the words and fixes, `src/core/check.ts` the finding, `src/core/views.ts` what is visible from where, `server/check.ts` and its thread, `src/ui/check.svelte.ts` and `Check.svelte`): `POST check` streams `@hints` as they are found.
   Leaks and views come from a compile without light and with quick visibility under the name `zz_check`; it stays in the build folder and is deleted. A real compile stops the check. Heavy places are measured only where something stands, since hills made of curves are not solid. EA's multiplayer maps reach about 90,000 triangles by this count, so 100,000 is the limit.
-  Ignored places are kept in the browser, by object number. `check_map` gives Claude the mistakes, the objects with too many parts and the curves, but not the views.
+  Ignored places are kept in the browser, by object number. `check_map` gives Claude the quick part, and with `release` the same hints as here.
 - **Mirror** (M: left and right as you see them; buttons for all axes), **Size and scale**, **Hollow** and **Merge** are in the panel (`src/core/shape.ts`, buttons in
   `src/ui/Shape.svelte`). Mirrored faces keep whole numbers and get exactly mirrored pictures. Buildings mirror and scale by their data, and walls, doors and stairs keep their
   size when they scale. Hollow cuts the walls along the same three points on both sides of each joint. Merge fills the shape between all outer sides and refuses if something is missing in it.

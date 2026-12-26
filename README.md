@@ -152,6 +152,8 @@ files in your map folder.
 The check also runs when you export a `.pk3`, but it never stops you. It compiles without light in the background and leaves your last playable version alone.
 Triangle counts are estimates and upper limits.
 
+Claude and Codex can run the same check, and are told to do so before they compile a map for release.
+
 ## Good to know
 
 - The programs are not signed, so Windows or your virus scanner may ask before running them. If the map compiler `mohmap` is blocked, the

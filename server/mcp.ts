@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { call, INSTRUCTIONS, TOOLS, toolOf, type Env, type Session } from './mcp-tools.ts';
 
 export const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
-const BIG = 4 << 20, AWAY = 10 * 60000, GONE = 24 * 3600000, MOST = 32, SLOW = new Set(['take_picture', 'compile_map']);
+const BIG = 4 << 20, AWAY = 10 * 60000, GONE = 24 * 3600000, MOST = 32, SLOW = new Set(['take_picture', 'compile_map', 'check_map']);
 interface Seat extends Session { id: string; version: string; since: number; seen: number; busy: Map<string | number, () => void>; /** The map it was in before it was quiet for long. */ away: string }
 interface Rpc { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, any>; result?: unknown; error?: unknown }
 /** `stop` ends a running compile. `version` is the editor's. */

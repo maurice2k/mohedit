@@ -71,7 +71,7 @@ export const SPOT = 24;
 /** Writes a light point of a sheet. This runs a million times for a large map, so it makes no small objects unless the point lies beyond an edge. */
 function layOne(s: Sheet, P: Plan, x: number, y: number, how: number, f: Float32Array | Float64Array, o: number) {
   const { o: O, s: S, t: T, n } = s, X = O[0] + S[0] * x + T[0] * y, Y = O[1] + S[1] * x + T[1] * y, Z = O[2] + S[2] * x + T[2] * y; f[o] = X + n[0]; f[o + 1] = Y + n[1]; f[o + 2] = Z + n[2]; f[o + 3] = how; turned(s, P, x, y, f, o + 4); if (how & HOW.around) { f[o + 8] = S[0]; f[o + 9] = S[1]; f[o + 10] = S[2]; f[o + 12] = T[0]; f[o + 13] = T[1]; f[o + 14] = T[2]; }
-  if (!beyond(P, x, y)) return; const q = inward(s, [X, Y, Z]); if (!q) return; const c = add(q, n), m = round(s, c); if (how & HOW.strict) { f.set(c, o); f.set(m, o + 4); return; } f[o + 3] = how | HOW.beyond; f.set(c, o + 16); f.set(m, o + 20); f[o + 11] = n[0]; f[o + 15] = n[1]; f[o + 19] = n[2];
+  if (!beyond(P, x, y)) return; const q = inward(s, [X, Y, Z]); if (!q) return; const c = add(q, n), m = round(s, c); f[o + 3] = how | HOW.beyond; f.set(c, o + 16); f.set(m, o + 20); f[o + 11] = n[0]; f[o + 15] = n[1]; f[o + 19] = n[2];
 }
 const three = (f: ArrayLike<number>, o: number): V3 => [f[o], f[o + 1], f[o + 2]];
 const spotAt = (f: ArrayLike<number>, o: number): Spot => ({ p: three(f, o), how: f[o + 3], n: three(f, o + 4), a: three(f, o + 8), b: three(f, o + 12), c: three(f, o + 16), m: three(f, o + 20), up: [f[o + 11], f[o + 15], f[o + 19]] });

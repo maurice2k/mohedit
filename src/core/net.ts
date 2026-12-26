@@ -39,6 +39,12 @@ export function cutUp(face: V3[], chop = 96, least = 64): V3[][] {
 }
 const areaOf = (v: V3[]) => { let a: V3 = [0, 0, 0]; for (let i = 1; i < v.length - 1; i++) a = add(a, cross(sub(v[i], v[0]), sub(v[i + 1], v[0]))); return len(a) / 2; };
 
+/** Do two outlines in one plane share a piece of an edge that is not hidden all along? */
+function touching(a: Sheet, b: Sheet, open: (p: V3) => boolean): boolean {
+  for (let i = 0; i < a.p.length; i++) { const p = a.p[i], e = sub(a.p[(i + 1) % a.p.length], p), l = len(e); if (l < 2) continue; const u: V3 = [e[0] / l, e[1] / l, e[2] / l], at = (q: V3): [number, number] => { const w = sub(q, p), t = dot(w, u); return [t, Math.sqrt(Math.max(0, dot(w, w) - t * t))]; };
+    for (let j = 0; j < b.p.length; j++) { const [t0, d0] = at(b.p[j]), [t1, d1] = at(b.p[(j + 1) % b.p.length]); if (d0 > 0.3 || d1 > 0.3) continue; const from = Math.max(0, Math.min(t0, t1)), to = Math.min(l, Math.max(t0, t1)); if (to - from < 2) continue; for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) { const t = from + (to - from) * f; if (open([0, 1, 2].map(k => p[k] + u[k] * t + a.n[k]) as V3)) return true; } } }
+  return false;
+}
 /** Everything is moved by this hair, so that rays between patches do not run exactly along the sides of brushes, where the last digit would decide. */
 const ASIDE = [0.0171, 0.0137, 0.0093];
 export class NetMaker {
@@ -57,11 +63,19 @@ export class NetMaker {
       if (!k || (all && !seen)) continue; let c: V3 = [0, 0, 0], area = areaOf(v); if (area < 0.01) continue; if (seen === all) for (const p of v) c = add(c, [p[0] / v.length, p[1] / v.length, p[2] / v.length]); else { cx /= seen; cy /= seen; c = [0, 1, 2].map(i => s.o[i] + s.s[i] * cx + s.t[i] * cy) as V3; area *= seen / all; }
       own.push(this.put(add(c, n), n, area, [r / k, g / k, b / k], color)); }
   }
+  /** Faces of one plane that touch along a part of their edges, such as the blocks of a wall with different heights. `open`: is this place free? What a wall stands on is no neighbour. */
+  private besides(open: (p: V3) => boolean): Map<number, Set<number>> {
+    const planes = new Map<string, { i: number; s: Sheet; lo: V3; hi: V3 }[]>(), out = new Map<number, Set<number>>(), join = (a: number, b: number) => { const l = out.get(a); if (l) l.add(b); else out.set(a, new Set([b])); };
+    this.sheets.forEach(({ s, own }, i) => { if (!own.length) return; const d = dot(s.n, s.p[0]), x = { i, s, ...boxAt(s.p) }; for (const e of new Set([Math.round(d / 4 - 0.25), Math.round(d / 4 + 0.25)])) { const k = `${s.n.map(v => Math.round(v * 50)).join()},${e}`, l = planes.get(k); if (l) l.push(x); else planes.set(k, [x]); } });
+    for (const l of planes.values()) { l.sort((a, b) => a.lo[0] - b.lo[0]); for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length && l[j].lo[0] <= l[i].hi[0] + 0.3; j++) { const a = l[i], b = l[j]; if (a.lo[1] > b.hi[1] + 0.3 || b.lo[1] > a.hi[1] + 0.3 || a.lo[2] > b.hi[2] + 0.3 || b.lo[2] > a.hi[2] + 0.3 || out.get(a.i)?.has(b.i) || Math.abs(dot(a.s.n, sub(b.s.p[0], a.s.p[0]))) > 0.6 || dot(a.s.n, b.s.n) < 0.999) continue; if (touching(a.s, b.s, open)) { join(a.i, b.i); join(b.i, a.i); } } }
+    return out;
+  }
   /** For every sheet handed in, in that order, the patches its light points look at: its own and those of faces that carry on smoothly. */
-  groups(): Group[] {
+  groups(open?: (p: V3) => boolean): Group[] {
+    const beside = open ? this.besides(open) : null;
     const at = new Map<string, { i: number; a: V3; b: V3 }[]>(), k = (p: V3) => `${Math.round(p[0] * 4)},${Math.round(p[1] * 4)},${Math.round(p[2] * 4)}`, edge = (s: Sheet, j: number) => { const i = (j + 1) % s.p.length, A = k(s.p[j]), B = k(s.p[i]), n = s.smooth, a = n ? n[j] : s.n, b = n ? n[i] : s.n; return A < B ? { key: A + '|' + B, a, b } : { key: B + '|' + A, a: b, b: a }; };
     this.sheets.forEach(({ s, own }, i) => { if (own.length) s.p.forEach((_, j) => { const e = edge(s, j), l = at.get(e.key), x = { i, a: e.a, b: e.b }; if (l) l.push(x); else at.set(e.key, [x]); }); });
-    return this.sheets.map(({ s, own }, i) => { const l = [...own], had = new Set([i]); s.p.forEach((_, j) => { const e = edge(s, j), o = at.get(e.key)?.find(o => o.i !== i && dot(o.a, e.a) >= 0.99 && dot(o.b, e.b) >= 0.99); if (o && !had.has(o.i)) { had.add(o.i); l.push(...this.sheets[o.i].own); } }); return this.list(l); });
+    return this.sheets.map(({ s, own }, i) => { const l = [...own], had = new Set([i]); s.p.forEach((_, j) => { const e = edge(s, j), o = at.get(e.key)?.find(o => o.i !== i && dot(o.a, e.a) >= 0.99 && dot(o.b, e.b) >= 0.99); if (o && !had.has(o.i)) { had.add(o.i); l.push(...this.sheets[o.i].own); } }); for (const o of beside?.get(i) || []) if (!had.has(o)) { had.add(o); l.push(...this.sheets[o].own); } return this.list(l); });
   }
   /** A curve as rows of points, `h` in a row. */
   curve(pos: ArrayLike<number>, nrm: ArrayLike<number>, h: number, raw: Uint16Array, color: V3, buried: (p: V3) => boolean): Group {

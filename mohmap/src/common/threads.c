@@ -40,10 +40,11 @@ void SetPrecision( void ) {
 }
 static void *Enter( void *p ) { SetPrecision(); threadfunc( (int)(size_t)p ); return NULL; }
 /* WebAssembly has 4 GB for everything, and full visibility starts 64 workers. So stacks are smaller there (EA's maps need up to
- * 1 MB, for full visibility) and are kept: once freed, other data would settle in them and the next ones not fit any more. */
+ * 1 MB, for full visibility) and are kept: once freed, other data would settle in them and the next ones not fit any more.
+ * The compiled code relies on stacks at multiples of 16, and malloc promises only 8 there. */
 #ifdef __EMSCRIPTEN__
 #define STACK	( 16 << 20 )
-static void SetStack( pthread_attr_t *a, int i ) { static void *stacks[64]; if ( !stacks[i] && !( stacks[i] = malloc( STACK ) ) ) Error( "No memory for the stack of thread %i", i ); pthread_attr_setstack( a, stacks[i], STACK ); }
+static void SetStack( pthread_attr_t *a, int i ) { static void *stacks[64]; if ( !stacks[i] && !( stacks[i] = aligned_alloc( 16, STACK ) ) ) Error( "No memory for the stack of thread %i", i ); pthread_attr_setstack( a, stacks[i], STACK ); }
 #else
 static void SetStack( pthread_attr_t *a, int i ) { (void)i; pthread_attr_setstacksize( a, 64 << 20 ); }
 #endif

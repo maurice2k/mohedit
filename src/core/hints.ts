@@ -46,14 +46,14 @@ function modelHints(space: Space): Hint[] {
 }
 
 /* ---- curves ---- */
-/** The game's own value, and what is still good for ground that nobody looks at from close by. */
-const FINE = 4, COARSE = 20, WIDE = 768;
+/** The game's own value, and what still looks the same on large ground. At 20, gaps show between neighbouring pieces; and the game multiplies this with the player's setting, so low settings make it coarser still. */
+const FINE = 4, COARSE = 10, WIDE = 768;
 const trianglesOf = (o: Patch, tol: number) => curveTriangles(o.w, o.h, (i, j) => o.pts[i * o.h + j].p, tol);
 /** Large curves that would be a good deal lighter with a coarser smoothness. */
-const wasteful = (o: Obj): o is Patch => { if (!isCurve(o)) return false; const v = smoothOf(o) ?? FINE; if (v >= 12) return false; const b = geo(o).box; return Math.max(...sub(b.max, b.min)) >= WIDE && trianglesOf(o, v) - trianglesOf(o, COARSE) >= 64; };
+const wasteful = (o: Obj): o is Patch => { if (!isCurve(o)) return false; const v = smoothOf(o) ?? FINE; if (v >= COARSE) return false; const b = geo(o).box; return Math.max(...sub(b.max, b.min)) >= WIDE && trianglesOf(o, v) - trianglesOf(o, COARSE) >= 64; };
 function curveHints(objs: Iterable<Obj>): Hint[] {
   let now = 0, then = 0; const l = [...objs].filter(wasteful); for (const o of l) { now += trianglesOf(o, smoothOf(o) ?? FINE); then += trianglesOf(o, COARSE); } if (now - then < 2000) return [];
-  return [{ key: 'curves', level: 'slow', title: 'Large curves are finer than needed', why: `About ${big(now)} triangles, ${big(then)} with a smoothness of ${COARSE}. Hills get a little more angular, so look at them afterwards.`, places: l.map(o => ({ ids: [o.id] })), fix: 'coarser' }];
+  return [{ key: 'curves', level: 'slow', title: 'Large curves are finer than needed', why: `About ${big(now)} triangles, ${big(then)} with a smoothness of ${COARSE}. It looks nearly the same, but have a look afterwards.`, places: l.map(o => ({ ids: [o.id] })), fix: 'coarser' }];
 }
 const big = (n: number) => { const p = n >= 10000 ? 1000 : 100; return (Math.round(n / p) * p).toLocaleString('en-US'); };
 

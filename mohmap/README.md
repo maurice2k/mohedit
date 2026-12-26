@@ -38,6 +38,7 @@ Every step takes `--use-legacy-ea-logic` (or with one dash). Give it to all thre
 | Bounced light | shared out by what a patch gives; no more leaves it than it has, nothing gets more than what it sees could give | shared out by what a patch gets: some give nothing, some many times too much, and large numbers wrap round at 65536 |
 | Bounced light of terrain | patches lie on the ground | patches lie at a wrong height |
 | Glowing faces | shine in all directions | often dark when they point down, west or south |
+| Light points at the edge | pushed back onto the face along its plain outline | tiny kinks from rounding the corners can push them through the wall, which leaves dark stripes |
 | Static models | number of light points counted from 0 | the counter starts with an old value |
 
 Full visibility (`-vis` without `-fast`) and the constants that make the look (light strength, reflection, fading, limits) are the same in both modes.

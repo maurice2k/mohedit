@@ -33,16 +33,29 @@ int FaceCorners( int num, vec3_t *out ) {
 }
 static void Axes( const vec3_t n, int *u, int *v ) { int a = 0; if ( fabs( n[1] ) > fabs( n[a] ) ) a = 1; if ( fabs( n[2] ) > fabs( n[a] ) ) a = 2; *u = a == 0; *v = a == 2 ? 1 : 2; }
 
+/* Corners are kept in quarters of a unit, so a straight edge can have tiny kinks. Longer than it is, the line of such a kink is far
+ * off, and points were moved through the wall behind it. So this takes the outline without them. Not with the legacy rules. */
+static int Outline( const vec3_t *c, int n, int u, int v, vec3_t *out ) {
+	int i, k, m = 0, low, at[MAX_CORNERS]; if ( n < 3 ) return 0; for ( i = 0 ; i < n ; i++ ) at[i] = i;
+	for ( i = 1 ; i < n ; i++ ) { int x = at[i]; for ( k = i ; k > 0 && ( c[at[k-1]][u] > c[x][u] || ( c[at[k-1]][u] == c[x][u] && c[at[k-1]][v] > c[x][v] ) ) ; k-- ) at[k] = at[k-1]; at[k] = x; }
+#define LEFT( a, b, p ) ( ( (double)b[u] - a[u] ) * ( p[v] - a[v] ) - ( (double)b[v] - a[v] ) * ( p[u] - a[u] ) )
+	for ( i = 0 ; i < n ; i++ ) { const float *p = c[at[i]]; while ( m > 1 && LEFT( out[m-2], out[m-1], p ) <= 0 ) m--; VectorCopy( p, out[m] ); m++; }
+	low = m + 1; for ( i = n - 2 ; i >= 0 ; i-- ) { const float *p = c[at[i]]; while ( m >= low && LEFT( out[m-2], out[m-1], p ) <= 0 ) m--; VectorCopy( p, out[m] ); m++; }
+#undef LEFT
+	return m - 1;
+}
 /* A point past the edge of its face: a place half a unit inside. It is only used if it cannot be seen from the point. */
 static void KeepOnFace( const vec3_t *c, int n, const vec3_t normal, vec3_t p ) {
-	int i, k, times, u, v, moved = 0; vec3_t q; double area = 0; if ( n < 3 ) return; Axes( normal, &u, &v );
+	int i, k, times, u, v, moved = 0; vec3_t q, start, hull[2 * MAX_CORNERS]; double area = 0; if ( n < 3 ) return; Axes( normal, &u, &v );
+	if ( !legacy ) { n = Outline( c, n, u, v, hull ); c = (const vec3_t *)hull; if ( n < 3 ) return; }
 	for ( i = 1 ; i + 1 < n ; i++ ) area += ( c[i][u] - c[0][u] ) * ( c[i+1][v] - c[0][v] ) - ( c[i][v] - c[0][v] ) * ( c[i+1][u] - c[0][u] );
-	VectorSubtract( p, normal, q );
+	VectorSubtract( p, normal, q ); VectorCopy( q, start );
 	for ( times = 0 ; times < n ; times++ ) {
 		for ( i = 0 ; i < n ; i++ ) { const float *a = c[( i + n - 1 ) % n], *b = c[i]; float x = ( b[u] - a[u] ) * ( q[v] - a[v] ) - ( b[v] - a[v] ) * ( q[u] - a[u] ); vec3_t e, d, foot; float t; if ( area < 0 ) x = -x; if ( x >= -0.001 ) continue;
 			VectorSubtract( b, a, e ); if ( !VectorNormalize( e, e ) ) return; VectorSubtract( q, a, d ); t = DotProduct( d, e ); VectorMA( a, t, e, foot ); VectorSubtract( foot, q, d ); VectorNormalize( d, d ); for ( k = 0 ; k < 3 ; k++ ) q[k] = foot[k] + 0.5 * d[k]; moved = 1; break; }
 		if ( i == n ) break; }
-	if ( !moved ) return; VectorAdd( q, normal, q ); if ( !Clear( p, q, 0, -1, NULL ) ) VectorCopy( q, p );
+	if ( !moved ) return; if ( !legacy ) { float off; VectorSubtract( q, start, start ); off = DotProduct( start, normal ); VectorMA( q, -off, normal, q ); }
+	VectorAdd( q, normal, q ); if ( !Clear( p, q, 0, -1, NULL ) ) VectorCopy( q, p );
 }
 /* as in the old radiosity tools: the face's own normal in the middle, those of the corners at the edge */
 static void SmoothNormal( int num, const vec3_t p, vec3_t out ) {

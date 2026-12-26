@@ -4,6 +4,7 @@ import type { Editor } from './editor.ts';
 import { World, boxEdges, geo, modelOf, texturesOf } from './scene.ts';
 import { ui, say, fail } from './state.svelte.ts';
 import { getBytes, getJson, post, q } from './api.ts';
+import { nameIn, ownOf, refresh } from './objects.ts';
 import { Doc, noSel, originOf } from '../core/doc.ts';
 import { Build } from '../core/build-tools.ts';
 import { Space } from '../core/space.ts';
@@ -30,19 +31,19 @@ export class Finder {
     document.addEventListener('paste', e => { if (!this.free()) return; const t = e.clipboardData?.getData('text/plain') || ''; e.preventDefault(); this.paste(t).catch(x => fail((x as Error).message)); });
   }
   /** Is the clipboard ours, or does somebody write or mark text? */
-  private free() { const a = document.activeElement, s = getSelection(); return !document.querySelector('dialog[open]') && !a?.matches('input,textarea,select,[contenteditable]') && !(s && !s.isCollapsed && s.toString().trim()); }
+  private free() { if (ui.page !== 'map') return false; const a = document.activeElement, s = getSelection(); return !document.querySelector('dialog[open]') && !a?.matches('input,textarea,select,[contenteditable]') && !(s && !s.isCollapsed && s.toString().trim()); }
 
   /* ---- keys and mouse ---- */
   private key(e: KeyboardEvent): boolean {
-    if (document.querySelector('dialog[open]')) return false; const k = e.key.toLowerCase(), c = e.metaKey || e.ctrlKey; if (c && k === 'f' && !e.altKey && !e.shiftKey) { this.panel('find'); return true; } if ((e.target as HTMLElement).matches?.('input,select,textarea') || c || e.altKey) return false;
+    if (ui.page !== 'map' || document.querySelector('dialog[open]')) return false; const k = e.key.toLowerCase(), c = e.metaKey || e.ctrlKey; if (c && k === 'f' && !e.altKey && !e.shiftKey) { this.panel('find'); return true; } if ((e.target as HTMLElement).matches?.('input,select,textarea') || c || e.altKey) return false;
     if (k === 'h') { if (!e.repeat) { if (e.shiftKey) this.showAll(); else this.hideSelected(); } return true; } if (this.carry && k === 'r') { this.turn(); return true; } if (k === 'escape' && (this.carry || this.linking)) { this.drop(); say('Stopped.'); return true; } return false;
   }
   private move(e: PointerEvent) { this.mouse = e; if (this.carry && !this.h.busy()) this.ghost(e); if (this.linking) { if (this.from && !this.h.busy()) { const to = this.under(e), p = to ? this.middle(to) : this.spot(e).p; this.h.lines(p ? arrow(this.from.at, p) : []); this.h.tag(e, to ? titleOf(to) : ''); } e.stopImmediatePropagation(); } }
   private down(e: PointerEvent) {
     if (this.h.button(e) !== 0) return; if (this.carry) { e.stopImmediatePropagation(); this.cv.focus(); const c = this.carry; if (!e.shiftKey) this.carry = null; this.h.clear(); this.put(c.c, e, c.name); return; }
-    if (this.linking) { e.stopImmediatePropagation(); const o = this.under(e); if (!o) return say('Press on a door, a trigger or another entity, then drag to the one it should set off.'); this.from = { id: o.id, at: this.middle(o)! }; try { this.cv.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } }
+    if (this.linking) { e.stopImmediatePropagation(); const o = this.under(e); if (!o) return say('Press on a door, a trigger or another object, then drag to the one it should set off.'); this.from = { id: o.id, at: this.middle(o)! }; try { this.cv.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } }
   }
-  private up(e: PointerEvent) { if (!this.linking || !this.from) return; e.stopImmediatePropagation(); const a = this.from.id, b = this.under(e); this.from = null; this.h.clear(); if (!b || b.id === a) return say('Let go on another entity. Escape stops.'); this.linking = false; ui.linking = false; this.link(a, b.id); }
+  private up(e: PointerEvent) { if (!this.linking || !this.from) return; e.stopImmediatePropagation(); const a = this.from.id, b = this.under(e); this.from = null; this.h.clear(); if (!b || b.id === a) return say('Let go on another object. Escape stops.'); this.linking = false; ui.linking = false; this.link(a, b.id); }
   /** The entity below the cursor. */
   private under(e: PointerEvent): Entity | null { const h = this.h.pick(e), o = h && this.ed.doc.objs.get(h.id); return o ? entOf(this.ed.doc, o) : null; }
   /** Ends placing and linking. */
@@ -65,6 +66,8 @@ export class Finder {
   helpers(on: boolean) { ui.helpers = on; this.some = false; for (const k of HELPERS) this.hide.off.delete(k); this.shown(); }
   /** Another map: nothing is hidden in it, except kinds, which stay as they are set. */
   fresh() { this.drop(); this.hide.ids.clear(); this.shown(); }
+  /** Hides other things instead, and gives those that were hidden. */
+  swapHidden(ids: Set<number>) { this.drop(); const was = new Set(this.hide.ids); this.hide.ids.clear(); for (const i of ids) this.hide.ids.add(i); this.shown(); return was; }
   /** What is chosen on purpose, such as a new thing or a search result, must be seen. */
   reveal(ids: number[], helpers = false) {
     const l = ids.map(i => this.ed.doc.objs.get(i)).filter((o): o is Obj => !!o); if (!l.length) return; let any = false; const kinds = new Set<Kind>(); if (l.every(o => this.hide.has(o))) for (const o of l) { this.hide.ids.delete(o.id); kinds.add(this.hide.kind(o)); any = true; }
@@ -86,7 +89,7 @@ export class Finder {
   picks(t: string) { if (ui.panel !== 'replace') return false; ui.tex = t; return true; }
 
   /* ---- placing ---- */
-  private async build(text: string): Promise<{ c: Build; notes: string[] }> { const { doc, notes } = readClip(text), as = this.ed.as, m = new Set<string>(); if (!as.classes.size) await as.loadClasses(); for (const o of doc.objs.values()) { const x = o.t === 'ent' && modelOf(o); if (x) m.add(x); } await as.needModels(m); return { c: new Build(doc, new Space(doc, this.ed.world.space.kit)), notes }; }
+  private async build(text: string): Promise<{ c: Build; notes: string[] }> { const { doc, notes } = readClip(text), as = this.ed.as, m = new Set<string>(); if (!as.classes.size) await as.loadClasses(); for (const o of doc.objs.values()) { const x = o.t === 'ent' && modelOf(o); if (x) m.add(x); } /* Objects that only the other map had come along. */ const own = [...m].filter(x => /^(models\/)?static\/\w+\.tik$/i.test(x) && !ownOf(x) && !as.classes.has('static_' + nameIn(x))); if (own.length) { const p = new URLSearchParams({ key: ui.key }); for (const x of own) p.append('model', x); await post('objects/bring?' + p).then(() => refresh(this.ed, own)).catch(() => {}); } await as.needModels(m); return { c: new Build(doc, new Space(doc, this.ed.world.space.kit)), notes }; }
   /** Where something lands: the surface under the cursor, or in flat views the point there. */
   private spot(e: At): { p: V3; n: V3 } {
     if (ui.view !== '3d') { const p = this.h.point(e, 0) || this.ed.at; return { p, n: [0, 0, 1] }; } const r = this.h.ray(e), h = this.ed.world.pick(r.o, r.d, { real: true }); if (h) return { p: h.p, n: h.n }; const g = this.h.point(e, 0); return { p: g && len(sub(g, r.o)) < 6000 ? g : mad(r.o, r.d, 600), n: [0, 0, 1] };
@@ -108,7 +111,7 @@ export class Finder {
   /** Those Claude made have no picture yet. */
   async picture(name: string, text?: string) { const png = await this.photo(text ?? latin1(await getBytes('prefab?' + q({ name })))); await post('prefabpic?' + q({ name }), png); }
   async forget(name: string) { await post('prefabgone?' + q({ name })); }
-  private async photo(text: string): Promise<Blob> {
+  async photo(text: string): Promise<Blob> {
     const { c } = await this.build(text), as = this.ed.as; await as.need(new Set(inClip(c.doc).flatMap(texturesOf))); const w = new World(c.doc, as), l = inClip(c.doc); /* Clip and trigger brushes only where there is nothing else. */ w.show.helpers = !l.some(o => o.t === 'ent' ? !!modelOf(o) : texturesOf(o).some(t => !as.helper(t))); w.reset(); const b = clipBox(c), mid = mul(add(b.min, b.max), 0.5), r = Math.max(8, len(sub(b.max, b.min)) / 2), scene = new THREE.Scene(), sun = new THREE.DirectionalLight('#fff', 2.2), cam = new THREE.PerspectiveCamera(30, W / H, r / 50, r * 20); w.flush(false); for (let i = 0; i < 60 && as.loading; i++) await new Promise(x => setTimeout(x, 50));
     scene.background = new THREE.Color('#b7c8ce'); sun.position.set(1, -2, 3); scene.add(new THREE.HemisphereLight('#ffffff', '#8d8a80', 2), sun, w.root, w.halos); cam.up.set(0, 0, 1); cam.position.set(...mad(mid, norm([0.9, -1.3, 0.75]), r * 3.9)); cam.lookAt(...mid); const ren = this.ren ||= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); ren.setSize(W, H, false); ren.render(scene, cam); const out = await new Promise<Blob | null>(ok => ren.domElement.toBlob(ok, 'image/png')); w.root.traverse(o => (o as THREE.Mesh).geometry?.dispose()); if (!out) throw new Error('No picture'); return out;
   }

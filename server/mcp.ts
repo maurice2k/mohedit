@@ -25,7 +25,7 @@ export function mcp(env: Env, o: { port: number; version: string; /** Was it swi
     if (seats.size >= MOST) end([...seats.values()].sort((a, b) => a.seen - b.seen)[0]); const seat: Seat = { id, version, who: { id, kind: 'claude', name: name() }, room: null, names: new Map(), leak: null, since: Date.now(), seen: Date.now(), busy: new Map(), away: '' }; seats.set(id, seat);
     return { seat, result: { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: 'mohedit', title: 'MOHAA map editor', version: o.version }, instructions: INSTRUCTIONS } };
   }
-  const list = () => ({ tools: TOOLS.map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: { ...t.schema }, annotations: { title: t.title, readOnlyHint: !t.acts, destructiveHint: t.name === 'delete_objects', openWorldHint: false } })) });
+  const list = () => ({ tools: TOOLS.map(t => ({ name: t.name, title: t.title, description: t.description, inputSchema: { ...t.schema }, annotations: { readOnlyHint: !t.acts, destructiveHint: t.name === 'delete_objects', openWorldHint: false } })) });
   /** Answers one request, or gives null for what needs no answer. */
   async function reply(s: Seat, m: Rpc, note: (line: string) => void): Promise<object | null> {
     if (m.method === 'ping') return fine(m.id, {}); if (m.method === 'tools/list') return fine(m.id, list());

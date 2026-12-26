@@ -41,7 +41,7 @@ const slerp = (a: Q, b: Q, t: number): Q => { let c = a[0] * b[0] + a[1] * b[1] 
 const follow = (from: Q, to: Q, bend: number, most: number, spin: number): Q => { const r = qmul(inv(from), to), l = Math.hypot(r[0], r[3]), one: Q = [0, 0, 0, 1], turn: Q = l < 1e-6 ? one : [r[0] / l, 0, 0, r[3] / l], lean = qmul(r, inv(turn)), a = 2 * Math.acos(Math.min(1, Math.abs(lean[3]))) * 180 / Math.PI; return qmul(from, qmul(slerp(one, lean, a > 1e-3 ? Math.min(bend, most / a) : bend), slerp(one, turn, spin))); };
 export interface Bone { q: Q; p: V3 }
 /** Definitions may name several surfaces at once: gun*. */
-const shaderFor = (t: Tik, name: string) => t.shaders.get(name) || [...t.shaders].find(([k]) => k.endsWith('*') && name.startsWith(k.slice(0, -1)))?.[1] || name;
+const shaderFor = (t: Tik, name: string) => t.shaders.get(name) || [...t.shaders].find(([k]) => k.endsWith('*') && name.startsWith(k.slice(0, -1)))?.[1] || t.shaders.get('all') || name;
 /** Puts a model where a bone of another one is, in that one's scale. */
 export function hang(m: ModelMesh, at: Bone, scale: number): ModelMesh {
   const k = m.scale / scale, min: V3 = [Infinity, Infinity, Infinity], max: V3 = [-Infinity, -Infinity, -Infinity], surfaces = m.surfaces.map(s => { const pos: number[] = [], nrm: number[] = []; for (let i = 0; i < s.pos.length; i += 3) { const p = add(at.p, conj(at.q, [s.pos[i] * k, s.pos[i + 1] * k, s.pos[i + 2] * k])); pos.push(...p); nrm.push(...conj(at.q, [s.nrm[i], s.nrm[i + 1], s.nrm[i + 2]])); for (let j = 0; j < 3; j++) { min[j] = Math.min(min[j], p[j]); max[j] = Math.max(max[j], p[j]); } } return { ...s, pos, nrm }; });

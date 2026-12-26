@@ -26,4 +26,6 @@ export interface Okay { t: 'ok'; n: number; seq: number; sid: number; parent: nu
 export type ToTab = Joined | Changed | Okay
   | { t: 'no'; n: number; why: string; /** It was a step, so the server waits for 'again'. */ step: boolean }
   | { t: 'nohold'; why: string } | { t: 'people'; people: Presence[] } | { t: 'about'; about: About; can: Can } | { t: 'ids'; ids: [number, number] }
-  | { t: 'done'; q: number; key: string; name: string } | { t: 'fail'; q: number; why: string; /** The map itself is not there. */ gone?: boolean } | { t: 'hi' };
+  | { t: 'done'; q: number; key: string; name: string } | { t: 'fail'; q: number; why: string; /** The map itself is not there. */ gone?: boolean } | { t: 'hi' }
+  /** The user's own objects have changed, also when this tab did it: ask for objects, classes and models again. */
+  | { t: 'objects'; n: number };

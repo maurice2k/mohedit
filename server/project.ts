@@ -89,6 +89,8 @@ export class Project {
   /** Writes down every door and window with the brushes its wall had before. */
   listOpenings(objs = this.stateAt(this.meta.head)) { const l = openingsOf(objs), q = this.db.prepare('INSERT INTO openings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'); this.all(() => { this.db.exec('DELETE FROM openings'); for (const o of l) q.run(o.key, o.kind, ...o.at, o.w, o.h, o.opens ? 1 : 0, JSON.stringify(o.orig)); }); return l.length; }
 
+  /** Every state and step as text, for changing names all through a copy. Nothing else may be changed. */
+  rewrite(fn: (s: string) => string) { for (const [t, k] of [['steps', 'id'], ['snapshots', 'step']]) { const put = this.db.prepare(`UPDATE ${t} SET data = ? WHERE ${k} = ?`); for (const r of this.db.prepare(`SELECT ${k} AS k, data FROM ${t} WHERE data IS NOT NULL`).all() as { k: number; data: Uint8Array }[]) { const s = inflateRawSync(copy(r.data)).toString('utf8'), n = fn(s); if (n !== s) put.run(deflateRawSync(n, { level: 4 }), r.k); } } }
   /** A copy in one tidy file. */
   copyTo(path: string) { rmSync(path, { force: true }); this.db.prepare('VACUUM INTO ?').run(path); }
   /** What goes to other people: everything, or only the map as it is with its doors and windows. */

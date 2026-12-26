@@ -26,7 +26,7 @@
   <div class="dh"><h2>Textures</h2><button onclick={() => dlg.close()}>Close</button></div>
   {#if error}<p class="err">{error}</p>{/if}
   <h3>1. Export</h3><p>All pictures this map uses as a .zip, with a list and a prompt for an image model.</p>
-  <label class="check"><input type="checkbox" id="picmodels" bind:checked={models} />Also from furniture, vehicles and other models</label>
+  <label class="check"><input type="checkbox" id="picmodels" bind:checked={models} />Also from furniture, vehicles and other objects</label>
   <button id="picout" disabled={!!busy} onclick={out}>Export .zip</button>
   <h3>2. Load the new ones</h3><p>The .zip or single pictures, with the same names. They show here and in the game when you start it from the editor. The game's files stay as they are.</p>
   <input bind:this={input} id="picfile" type="file" multiple hidden accept=".zip,.png,.jpg,.jpeg,.webp,.tga" onchange={load} />

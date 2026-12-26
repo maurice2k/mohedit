@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:light-dark(#e4e0d3,#24251e);--pane:light-dark(#f3f1e9,#303128);--over:light-dark(#dcd8c8,#414235);--ink:light-dark(#20221a,#eeeee4);--dim:light-dark(#5a5b4e,#b3b5a2);--line:light-dark(#c6c1af,#4a4b3f);--key:light-dark(#4b5636,#b9c48e);--keyink:light-dark(#fff,#1d1e17);--hot:light-dark(#c23c12,#ff7a4c);--hotink:light-dark(#fff,#1d1e17);--h:24px}
+:root{color-scheme:light dark;--bg:light-dark(#e4e0d3,#24251e);--pane:light-dark(#f3f1e9,#303128);--over:light-dark(#dcd8c8,#414235);--ink:light-dark(#20221a,#eeeee4);--dim:light-dark(#5a5b4e,#b3b5a2);--line:light-dark(#c6c1af,#4a4b3f);--key:light-dark(#4b5636,#b9c48e);--keyink:light-dark(#fff,#1d1e17);--hot:light-dark(#c23c12,#ff7a4c);--hotink:light-dark(#fff,#1d1e17);--h:24px;--bad:light-dark(#a8290a,#ffab8a);--sky:light-dark(#b7c2bd,#a9b5b0);--sign:light-dark(#d9d6c6,#3d3f33);--signink:light-dark(#4b5636,#d5dcb6)}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:12px/1.35 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;scrollbar-width:thin}
@@ -9,9 +9,11 @@ button{min-height:var(--h);border:1px solid var(--line);background:var(--pane);b
 button:hover:not(:disabled){border-color:var(--key)}button:disabled{opacity:.45;cursor:default}
 button[aria-pressed=true]{background:var(--key);color:var(--keyink);border-color:var(--key)}
 button.hot{background:var(--hot);border-color:var(--hot);color:var(--hotink);font-weight:600}
+/* The one button a page or dialog is about. Orange is only for compiling and for warnings. */
+button.main{background:var(--key);border-color:var(--key);color:var(--keyink);font-weight:600}
 :focus-visible{outline:2px solid var(--key);outline-offset:1px}canvas:focus-visible{outline:none}
-input:not([type=checkbox],[type=range]),select,textarea{height:var(--h);border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 6px;width:100%}
-input[type=checkbox]{width:14px;height:14px;accent-color:var(--key);flex:none;margin:0}
+input:not([type=checkbox],[type=radio],[type=range]),select,textarea{height:var(--h);border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 6px;width:100%}
+input[type=checkbox],input[type=radio]{width:14px;height:14px;accent-color:var(--key);flex:none;margin:0}
 label.check{display:flex;gap:7px;align-items:center;min-height:22px}
 .seg{display:flex}.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:4px 0 0 4px;margin:0}.seg button:last-child{border-radius:0 4px 4px 0}
 .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}

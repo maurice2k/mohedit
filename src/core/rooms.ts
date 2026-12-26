@@ -13,12 +13,14 @@ export interface Presence { who: Who; /** Short, for people: "adds a window". */
 export interface RoomInfo { key: string; name: string; /** Not saved to its .map yet. */ dirty: boolean; people: Who[]; objects: number }
 /** What the user must hear about in words, for example "Someone is moving this right now." */
 export class Refused extends Error {}
-export interface Heard { change?: Change; people?: Presence[]; /** Its key, name, saved step or versions are different now. */ about?: true }
+export interface Heard { change?: Change; people?: Presence[]; /** Its key, name, saved step or versions are different now. */ about?: true; /** Own objects this map may use are different now. */ objects?: true }
 export interface Room {
   /** Changes when a working copy ('w:...') is saved as a map ('m:name'). Rooms.open still knows the old one while the room is open. */
   readonly key: string; readonly name: string;
   /** The pak whose textures and models win, or ''. */
   readonly pak: string;
+  /** The same with the map's own objects: what to ask Assets and Game with. */
+  readonly look: string;
   /** The compiled map it came from, as 'pak|path', or ''. */
   readonly src: string;
   /** To read. Change it only through edit(). */

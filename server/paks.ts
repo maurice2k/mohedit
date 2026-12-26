@@ -3,7 +3,10 @@ import { openSync, readSync, readdirSync, fstatSync, statSync, readFileSync, exi
 import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 interface Entry { pak: Pak; /** A loose file instead of one in the pak. */ file?: string; name: string; method: number; csize: number; size: number; at: number }
-export interface Pak { name: string; path: string; fd: number; stock: boolean; files: Map<string, Entry> }
+export interface Pak { name: string; path: string; fd: number; stock: boolean; files: Map<string, Entry>; /** Belongs to maps from elsewhere and does not lie in the game's folder. */ apart?: boolean }
+/** What a map prefers: the package it came with and its own objects. `prefer` in Game and Assets is the name of a pak or this. */
+export const scope = (pak: string, key: string) => key ? `${pak}|${key}` : pak;
+export const inScope = (s: string): [pak: string, key: string] => { const m = /^(.*)\|([mw]:[\w~-]+)$/.exec(s); return m ? [m[1], m[2]] : [s, '']; };
 export function openPak(path: string, name: string): Pak {
   const fd = openSync(path, 'r'), size = fstatSync(fd).size, pak: Pak = { name, path, fd, stock: /^pak\d+[a-z]*\.pk3$/i.test(name), files: new Map() }, n = Math.min(size, 65557), tail = Buffer.alloc(n); readSync(fd, tail, 0, n, size - n);
   let e = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (e < 0) return pak; const len = tail.readUInt32LE(e + 12), off = tail.readUInt32LE(e + 16), dir = Buffer.alloc(len); readSync(fd, dir, 0, len, off);
@@ -17,15 +20,18 @@ export function readEntry(e: Entry): Buffer {
   return e.method === 0 ? b : inflateRawSync(b, { maxOutputLength: LIMIT });
 }
 export class Game {
-  paks: Pak[] = []; dir: string;
+  paks: Pak[] = []; dir: string; /** Files only one map sees, by the key of the map. */ layers = new Map<string, Pak>(); /** A map that was saved has another key now. */ now = (key: string) => key;
   constructor(dir: string) {
     this.dir = dir; const main = join(dir, 'main'); const bad: string[] = [];
     for (const f of readdirSync(main).filter(f => /\.pk3$/i.test(f)).sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1)) try { this.paks.push(openPak(join(main, f), f)); } catch { bad.push(f); }
     if (bad.length) console.warn('Skipped unreadable paks:', bad.join(', '));
   }
+  layer(prefer: string): Pak | undefined { const key = inScope(prefer)[1], l = key ? this.layers.get(this.now(key)) : undefined; return l?.files.size ? l : undefined; }
+  /** Also a layer, by the name it has. */
+  pak(name: string): Pak | undefined { return this.paks.find(p => p.name === name) || this.layer(name); }
   /** Stock files win, so textures have the size EA's compiler sees; `prefer` names the pak a map came from. */
   find(name: string, prefer = ''): Entry | undefined {
-    const k = name.toLowerCase().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\//, ''); const p = prefer && this.paks.find(p => p.name === prefer)?.files.get(k); if (p) return p; let other: Entry | undefined;
+    const k = name.toLowerCase().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\//, ''); const own = this.layer(prefer)?.files.get(k); if (own) return own; const pak = inScope(prefer)[0], p = pak && this.paks.find(p => p.name === pak)?.files.get(k); if (p) return p; let other: Entry | undefined;
     for (let i = this.paks.length - 1; i >= 0; i--) { const e = this.paks[i].files.get(k); if (e) { if (this.paks[i].stock) return e; other ||= e; } } return other;
   }
   read(name: string, prefer = ''): Buffer | null { const e = this.find(name, prefer); return e ? readEntry(e) : null; }

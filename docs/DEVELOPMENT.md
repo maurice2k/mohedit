@@ -66,7 +66,7 @@ only the brushes. If another program changes them, they stay plain brushes when 
 - **Inner wall** ends snap to other walls. **Trim** cuts off what sticks out, on inner walls and on brushes.
 - **Door** and **Window** work on any upright wall up to 128 units thick, in 3D. Every brush lying flat in the
   wall is cut: plaster, brick, skirting, clip. Patches are not cut.
-- **Entity**: click places, drag moves. Things follow the surface under the cursor, and green shows where they
+- **Objects**: click places, drag moves. Things follow the surface under the cursor, and green shows where they
   touch. Alt ignores the grid and sticks them to walls. Shift+drag lifts them.
 - **Select**: Shift+drag a frame selects what lies completely inside it and is in sight. Alt adds hidden things.
 
@@ -142,7 +142,9 @@ only the brushes. If another program changes them, they stay plain brushes when 
   at the same height are one node, so no cracks open. Heights are even and a patch rises 510 at most, as a `.bsp` stores them; what goes further is held back.
   While the button is down only the drawn meshes bend; the map changes once at the end, and meshes and Live light are made anew after 0.7 s of rest.
   Terrain turns by 90 degrees and stays on its grid of 64. Patches switched off in the map (first flag 1) are not shown, as in the game.
-- **Entity** shows pictures of the models, sorted into chapters by their names (`src/ui/thumbs.ts`).
+- **Objects**, the strip and the page (`src/ui/Objects.svelte`): `src/core/catalog.ts` lists everything that can be placed once, by its model or, without one,
+  by its class, with the entities that are it. Kinds and names come from the class names (`src/core/chapters.ts`). Pictures are drawn only for what
+  is on the screen, with textures of their own that are let go again (`src/ui/thumbs.ts`); sizes and triangles are asked for in portions.
 
 ## mohmap
 
@@ -172,7 +174,7 @@ take turns, so that they interlock; flat bends and plain pieces are mitred.
 A `.pk3` opened from a file (`server/packs.ts`) is kept whole in `packs/` of the data folder and joins the list of the game's files. The game
 gets it as `zzy_mohedit_map.pk3`, only while a map from it is played.
 
-Own models (`server/models.ts`, Menu > Models) go the same way: `src/core/glb.ts` reads the file, `src/core/remodel.ts` turns axes and size,
+Own objects (`server/models.ts`, more in [LIVE.md](LIVE.md#objects)) made from a .glb go the same way: `src/core/glb.ts` reads the file, `src/core/remodel.ts` turns axes and size,
 puts plain colours on one chart and simplifies with meshoptimizer, `src/core/skd.ts` writes `.skd`, `.skc` and `.tik`. They are kept in `models/`
 of the data folder and packed into `user/main/zzz_mohedit_models.pk3`. No surface of the game has more than 990 points and no model more than 24 surfaces,
 so ours stop there: with 27 surfaces the game overwrites its own memory and crashes. The importer simplifies until a model fits.

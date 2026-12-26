@@ -23,7 +23,7 @@
   <input type="search" id="pickfind" placeholder={kind === 'sound' ? 'door wood, wind, radio' : 'sit, crouch, stand'} bind:value={find} bind:this={box} onkeydown={keys} oninput={() => { many = 150; list?.scrollTo(0, 0); }} />
   {#if error}<p class="err">{error}</p>{/if}
   {#if !got}{#if !error}<p>Reading the game's list</p>{/if}{:else}
-    <p>{rows.length ? `${rows.length} ${kind === 'sound' ? 'sound' : 'animation'}${rows.length > 1 ? 's' : ''}${kind === 'anim' && rows.length > 1 ? '. The arrow keys go through them.' : ''}` : got.length ? 'Nothing has all these words.' : 'This model has no animations.'}</p>
+    <p>{rows.length ? `${rows.length} ${kind === 'sound' ? 'sound' : 'animation'}${rows.length > 1 ? 's' : ''}${kind === 'anim' && rows.length > 1 ? '. The arrow keys go through them.' : ''}` : got.length ? 'Nothing has all these words.' : 'This object has no animations.'}</p>
     <div class="list" role="listbox" tabindex="-1" aria-label="Found" bind:this={list}>
       {#each rows.slice(0, many) as r (r.v)}<div class="one" class:on={r.v === now}>{#if r.s}<button class="play" aria-label={(playing === r.v ? 'Stop ' : 'Play ') + r.v} onclick={() => play(r.v)}><svg viewBox="0 0 16 16"><path d={playing === r.v ? 'M4 4h8v8H4z' : 'M5 3l8 5-8 5z'} /></svg></button>{/if}<button class="name" role="option" aria-selected={r.v === now} title={r.s ? r.s.file : r.v} onclick={() => choose(r.v)}>{r.v.replace(/^sound\//, '')}{#if r.s?.say}<small>{r.s.say}</small>{/if}{#if r.s?.any}<small>One of {r.s.any}, by chance</small>{/if}{#if r.s && onlyFor(r.s)}<small>Only in maps that begin with {onlyFor(r.s)}</small>{/if}</button></div>{/each}
       {#if rows.length > many}<button onclick={() => { many += 300; }}>Show more</button>{/if}

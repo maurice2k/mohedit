@@ -6,7 +6,7 @@ import { packState } from '../src/core/history.ts';
 import { Refused, type Change, type Heard, type Who } from '../src/core/rooms.ts';
 import { fromWire, toWire, type About, type ToServer, type ToTab } from '../src/core/wire.ts';
 
-const tabs = new Map<string, Tab>(), sure = (s: unknown): s is string => typeof s === 'string' && /^[\w-]{8,40}$/.test(s);
+let changes = 0; const tabs = new Map<string, Tab>(), sure = (s: unknown): s is string => typeof s === 'string' && /^[\w-]{8,40}$/.test(s);
 export const attach = (rooms: MapRooms, sock: Socket) => new Tab(rooms, sock);
 class Tab {
   private R: MapRooms; private s: Socket; private who: Who | null = null; private room: OpenMap | null = null; private off = () => {}; private view = false; private ids: [number, number] = [0, 0]; private top = 0; private beat: NodeJS.Timeout;
@@ -25,7 +25,7 @@ class Tab {
   private listen(r: OpenMap) { this.off(); this.room = r; this.off = r.listen(e => this.tell(r, e)); }
   private can(r: OpenMap) { return this.view ? { undo: '', redo: '' } : r.can(this.who!); }
   private tell(r: OpenMap, e: Heard) {
-    if (e.people) this.send({ t: 'people', people: e.people }); if (e.about) this.send({ t: 'about', about: this.about(r), can: this.can(r) }); const c = e.change; if (!c) return;
+    if (e.people) this.send({ t: 'people', people: e.people }); if (e.about) this.send({ t: 'about', about: this.about(r), can: this.can(r) }); if (e.objects) this.send({ t: 'objects', n: ++changes }); const c = e.change; if (!c) return;
     this.send({ t: 'change', seq: c.seq, kind: c.kind, who: c.who, sid: c.entry.sid, parent: c.parent, label: c.entry.label, time: c.time, took: c.took, gave: c.gave, now: toWire(c.entry.swaps.map(([id, , b]) => [id, b])), can: this.can(r), ...(this.now ? { n: this.now } : {}) });
   }
   private hear(m: ToServer) {

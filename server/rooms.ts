@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Project } from './project.ts';
+import { Project } from './project.ts'; import { scope } from './paks.ts';
 import { Doc, type Tx } from '../src/core/doc.ts';
 import { pack, packState, diff, type Start, type Swap, type Version } from '../src/core/history.ts';
 import { parseMap, latin1, toLatin1, type Obj } from '../src/core/map.ts';
@@ -13,7 +13,7 @@ import { Refused, type Change, type Heard, type Presence, type Room, type RoomIn
 
 /** How many numbers one participant gets for new objects at a time. */
 export const SPAN = 1 << 20;
-export interface Places { maps: string; work: string; /** Is this a name for a map? Throws if not. */ mapName: (n: string) => string; /** How long an empty room stays open, in ms. */ idle?: number; /** A map was saved under another key: what else belongs to it goes along. */ moved?: (from: string, to: string) => void }
+export interface Places { maps: string; work: string; /** Is this a name for a map? Throws if not. */ mapName: (n: string) => string; /** How long an empty room stays open, in ms. */ idle?: number; /** A map was saved under another key: what else belongs to it goes along. */ moved?: (from: string, to: string) => void; /** The map that had a name gave way to another one and lives on as a working file. */ replaced?: (key: string, now: string) => void; /** A map was opened or made. */ opened?: (r: OpenMap) => void }
 export interface Next { undo: string; redo: string }
 type Redo = { sid: number; /** It was taken back by a step of its own. Bringing it back takes back that one. */ back: boolean };
 const sum = (b: Uint8Array) => createHash('sha256').update(b).digest('hex'), two = (v: number) => String(v).padStart(2, '0');
@@ -32,7 +32,7 @@ export class OpenMap implements Room {
   /** Somebody lost the connection and may come back with numbers of their own, so those stay reserved. */ lost = false; /** Made only to look at a map. If nothing happens, it goes away again. */ passing = false; viewers = 0; empty: NodeJS.Timeout | null = null;
   constructor(key: string, p: Project) { this.key = key; this.p = p; this.load(); }
   private load() { const m = this.p.meta; this.doc.load({ objs: this.p.stateAt(m.head), tail: m.tail, eol: m.eol }); this.doc.at = m.head; this.used = this.next = Math.max(m.nextId, top(this.doc.objs.values()) + 1); }
-  get name() { return this.p.meta.name; } get pak() { return this.p.meta.pak; } get src() { return this.p.meta.src; } get head() { return this.p.meta.head; }
+  get name() { return this.p.meta.name; } get pak() { return this.p.meta.pak; } get src() { return this.p.meta.src; } get look() { return scope(this.pak, this.key); } get head() { return this.p.meta.head; }
   /** The step at which nothing is unsaved, or -1. A new or freshly opened map has nothing to save yet. */
   get clean() { const m = this.p.meta; return m.saved >= 0 ? m.saved : /^(new|map)$/.test(m.start.kind) ? 0 : -1; }
   info(): RoomInfo { return { key: this.key, name: this.name, dirty: this.head !== this.clean, people: [...this.people.values()].map(p => p.who), objects: this.doc.objs.size }; }
@@ -164,7 +164,7 @@ export class MapRooms implements Rooms {
         catch (e) { const to = join(this.x.work, `${key.slice(2)}~${stamp()}.broken`); renameSync(f, to); console.error('History set aside:', (e as Error).message); note = 'Its history file could not be read, so it was set aside and a new history begins. The map itself is complete.'; }
       if (!r) { const b = readFileSync(map), d = new Doc(); d.load(parseMap(latin1(b))); const p = this.begin(f, d, key.slice(2), { kind: 'map', name: key.slice(2) + '.map' }); p.set({ saved: 0, savedSum: sum(b) }); r = new OpenMap(key, p); r.passing = true; }
     } else { if (!existsSync(f)) throw new Refused('There is no such map.'); r = new OpenMap(key, Project.open(f)); }
-    r.note = note; this.rooms.set(key, r); this.idle(r); return r;
+    r.note = note; this.rooms.set(key, r); this.idle(r); this.x.opened?.(r); return r;
   }
   /** For "Open" in a tab: the saved state, read from the disk again. If somebody works on it, it stays as it is, and what other programs wrote is a step on the side. */
   saved(key: string): OpenMap {
@@ -174,10 +174,13 @@ export class MapRooms implements Rooms {
   private begin(file: string, d: Doc, name: string, start: Start, pak = '', src = '') { return Project.create(file, { start, name, tail: d.tail, eol: d.eol, nextId: d.nextId, pak, src, state: packState(d.objs.values()) }); }
   open(key: string, who: Who, had?: [number, number]): OpenMap { const r = this.at(key); if (who.kind === 'claude') r.passing = false; r.enter(who, had); return r; }
   create(name: string, text: string, who: Who, from: { pak?: string; src?: string; start?: Start } = {}): OpenMap {
-    const d = new Doc(); d.load(parseMap(text)); const key = this.fresh(name), r = new OpenMap(key, this.begin(this.fileOf(key), d, name.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 60) || 'untitled', from.start || { kind: 'new', name: '' }, from.pak, from.src)); r.passing = who.kind === 'tab'; this.rooms.set(key, r); r.enter(who); return r;
+    const d = new Doc(); d.load(parseMap(text)); const key = this.fresh(name), r = new OpenMap(key, this.begin(this.fileOf(key), d, name.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 60) || 'untitled', from.start || { kind: 'new', name: '' }, from.pak, from.src)); r.passing = who.kind === 'tab'; this.rooms.set(key, r); r.enter(who); this.x.opened?.(r); return r;
   }
   leave(key: string, who: Who, lost = false) { const r = this.rooms.get(key) || this.rooms.get(this.now(key)); if (!r) return; r.exit(who, lost); this.idle(r); }
-  private now(key: string) { while (!this.rooms.has(key) && this.olds.has(key)) key = this.olds.get(key)!; return key; }
+  /** Tells everybody that own objects are different now: of one map, or those for all. */
+  objects(key: string) { for (const r of this.rooms.values()) if (!key || r.key === key) { if (key) r.passing = false; r.tell({ objects: true }); } }
+  /** The key a map has now. */
+  now(key: string) { while (!this.rooms.has(key) && this.olds.has(key)) key = this.olds.get(key)!; return key; }
   /** An empty room stays open a little, for whoever only loads the page again. */
   idle(r: OpenMap) { if (r.people.size || r.viewers) return; if (r.empty) clearTimeout(r.empty); r.empty = setTimeout(() => { r.empty = null; if (!r.people.size && !r.viewers && this.rooms.get(r.key) === r) this.shut(r); }, this.x.idle ?? 60000); r.empty.unref(); }
   shut(r: OpenMap) { this.rooms.delete(r.key); for (const [a, b] of [...this.olds]) if (b === r.key) this.olds.delete(a); r.close(); }
@@ -190,7 +193,7 @@ export class MapRooms implements Rooms {
     const text = toLatin1(r.doc.text()); parseMap(latin1(text)); if (target) this.shut(target); if (to === r.key && existsSync(map)) r.outside(map, true); const write = () => { writeFileSync(map + '.tmp', text); renameSync(map + '.tmp', map); }, step = r.head, s = sum(text); r.passing = false;
     if (to === r.key) { write(); r.p.set({ saved: step, savedSum: s, name: n }); r.p.listOpenings([...r.doc.objs.values()]); r.tell({ about: true }); return { key: to, name: n }; }
     /* The history moves next to the map. One that was there already is kept in the work folder. */
-    const f = this.fileOf(to), tmp = join(this.x.work, `saving-${randomUUID()}.tmp`); r.p.copyTo(tmp); write(); if (existsSync(f)) renameSync(f, this.fileOf(this.fresh(n + '-replaced'))); renameSync(tmp, f); const p = Project.open(f); p.set({ saved: step, savedSum: s, name: n }); p.listOpenings([...r.doc.objs.values()]);
+    const f = this.fileOf(to), tmp = join(this.x.work, `saving-${randomUUID()}.tmp`); r.p.copyTo(tmp); write(); if (existsSync(f)) { const k = this.fresh(n + '-replaced'); renameSync(f, this.fileOf(k)); this.x.replaced?.(to, k); } renameSync(tmp, f); const p = Project.open(f); p.set({ saved: step, savedSum: s, name: n }); p.listOpenings([...r.doc.objs.values()]);
     if (r.key[0] === 'w') { const old = r.key, was = r.p; r.p = p; r.key = to; this.rooms.delete(old); this.rooms.set(to, r); this.olds.set(old, to); was.close(); rmSync(was.path, { force: true }); this.x.moved?.(old, to); r.tell({ about: true }); return { key: to, name: n }; }
     /* A saved map under another name: the one who saves goes on in the copy, others stay. */
     this.x.moved?.(r.key, to); const c = new OpenMap(to, p); c.follow(r, who); this.rooms.set(to, c); r.exit(who); if (!r.people.size && !r.viewers) r.toSaved(); this.idle(r); return { key: to, name: n };

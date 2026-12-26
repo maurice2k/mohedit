@@ -50,12 +50,37 @@ Claude Code --MCP over HTTP (/mcp)--> server: rooms <--WebSocket (/live)--> tabs
   Editing tools run in one `Room.edit`, `batch` puts many into one step. After each edit `src/core/check.ts` looks at what was touched: things in walls or in the
   air, stuck player starts, overlaps. Texts from maps and paks are cut to one short line and marked as data.
 - **`server/mcp-shape.ts`** holds mirror, scale, hollow, merge, sounds, animations and scripts. `write_script` needs what `read_script` said last (`seen`), and `replace` for a script the user wrote.
+- **`server/mcp-models.ts`** holds objects and models. `save_object` turns blocks into an object in one step, `object_to_blocks` puts them back; with `edit` it remembers where the
+  object stood, and `save_object` with `replace` puts it back there. `my_objects` lists, copies, changes and removes; what it does to the kept objects is not in the
+  map's history, so it gives a number for `bring_back`.
 - What the editor's tools do to a map is in `src/core/build-tools.ts`, and what a line hits in `src/core/space.ts`. The editor and Claude use the same code.
   `test/parity.test.ts` lists every action of the editor with its tool. **A new action in the editor needs a line there.**
 - **Ids:** `12` an object, `12/o3` an opening of building 12, `12/i4` an inner wall, `12/s5` stairs, `wall:5` an ordinary wall with openings, `wall:5/2` one of them,
   `group:3`, `$name` a name Claude gave. Names last as long as the session.
 - After 10 quiet minutes a session leaves its map and comes back with the next call. After a day it is forgotten.
 - **Stop** refuses edits, saving, compiling, exporting and going back in the history, and ends a compile of Claude's. It holds until it is lifted or the server starts again.
+
+## Objects
+
+The user's own objects (`server/models.ts`, types in `src/core/objects.ts`) come from a `.glb`, from blocks or from a copy of another model. They lie in the data folder:
+
+- `models/<name>/` for all maps, `models/~maps/<m or w>-<map>/<name>/` for one map only. Inside: `model.json`, `game/` with the files for the game, `source.glb` or `blocks.map`.
+- `models/~trash/` keeps the last 100 that were removed or replaced. `objects/remove`, `save` and `set` answer with `undo`, `objects/restore` brings that one back.
+
+**Which map sees what.** `scope(pak, key)` names the package a map came with and the map itself; `Room.look` is that of a room, and every search for files takes it (`Game.find`, `Assets`).
+First come the objects of the map, then its package, then the game, then objects for all maps. So two maps can have an object of the same name.
+A working copy that is saved takes its objects along, "Save as" copies them, and a map that is saved over keeps its own under its new `-replaced` key. A map opened from a backup gets those
+of the map with the same name. An object that becomes "only for this map" is copied first for every other map that uses it. A new name leaves the old one behind as a second `.tik`, so other maps and older steps still find it.
+
+**Blocks** become one surface per texture (`src/core/blockmesh.ts`): sides that are not drawn or lie fully against another solid block are left out, and every point keeps its texel. The shader points at
+the picture of the game and copies see-through, blending, movement and two sides from the texture's own shader, with `rgbGen static` instead of a light map. More than 24 surfaces of 990 points are refused.
+
+**Players** are stopped by `models/static/<name>.map`, clip brushes next to the model as the game's own furniture has. The compilers put them wherever the model stands, turned and scaled. A change of it counts from the next compile.
+
+**Into the game.** `buildFolder()` gives the compiler the files the map sees. Before playing, `zzz_mohedit_models.pk3` is written for that map. An export renames every object to `<map>_<name>` in the package,
+in the `.bsp` (`server/bspnames.ts`) and in the history that goes along, and adds pictures the shaders use that did not come with the game. The open map stays as it is.
+
+When objects change, every window whose map may use them hears `{t:'objects'}` and asks again.
 
 ## Pictures
 

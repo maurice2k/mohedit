@@ -35,8 +35,8 @@ export class Stage {
   }
   /** Goes to a map, if it is not there already. */
   async enter(key: string) {
-    if (this.room && (this.wants === key || this.room.key === key)) return this.room.ready; this.room?.close(); this.live.stop(); this.dropLit(); this.wants = key; this.bad = null; this.told = this.skies = ''; if (!this.as.classes.size) await this.as.loadClasses();
-    let began = false; const first = this.doc.changed; this.doc.changed = ids => { if (!began) { began = true; this.as.clear(w.pak); this.world.reset(); } first(ids); }; const w = this.room = watch(key, this.doc); try { await w.ready; } catch (e) { w.close(); this.room = null; this.wants = ''; throw e; } finally { this.doc.changed = first; }
+    if (this.room && (this.wants === key || this.room.key === key)) return this.room.ready; this.room?.close(); this.live.stop(); this.dropLit(); this.wants = key; this.bad = null; this.told = this.skies = ''; this.as.key = key; await this.as.loadClasses();
+    let began = false; const first = this.doc.changed; this.doc.changed = ids => { if (!began) { began = true; this.as.key = w.key; this.as.clear(w.pak); this.world.reset(); } first(ids); }; const w = this.room = watch(key, this.doc); try { await w.ready; } catch (e) { w.close(); this.room = null; this.wants = ''; throw e; } finally { this.doc.changed = first; }
   }
   private dropLit() { if (!this.lit) return; this.scene.remove(this.lit.group); (this.lit.group.userData.free as () => void)(); this.lit = null; }
   /** The sky most faces use, and the fog: the map's own keys first, then its script. */

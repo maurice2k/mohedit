@@ -9,11 +9,11 @@ import { OWN } from './textures.ts'; import { MODELS } from './models.ts';
 import { texturesOf } from '../src/core/space.ts';
 import type { Assets } from './assets.ts';
 import type { Scripts } from './scripts.ts';
-import { readZip, writeZip } from './zip.ts';
+import { readZip, writeZip } from './zip.ts'; import { renameInBsp } from './bspnames.ts'; import { Project } from './project.ts';
 import type { Obj } from '../src/core/map.ts';
 import { brushesOf, doorsOf } from '../src/core/building.ts';
 
-export interface Around { rooms: MapRooms; work: string; /** Where our compiled maps are. */ built: string; game: Game; assets: Assets; openBsp: (b: Uint8Array) => unknown; mapName: (n: string | null) => string; /** The scripts that belong to a map. */ scripts: Scripts; /** The files of the user's own models among these. */ models(l: Iterable<string>): { name: string; data: Uint8Array }[]; /** Keeps a .pk3 with all its files and says under which name. */ pack(name: string, b: Uint8Array): string; Bad: new (m: string, code?: number) => Error }
+export interface Around { rooms: MapRooms; work: string; /** Where our compiled maps are. */ built: string; game: Game; assets: Assets; openBsp: (b: Uint8Array) => unknown; mapName: (n: string | null) => string; /** The scripts that belong to a map. */ scripts: Scripts; /** The files of the user's own models among these, under names that belong to the map. */ models(l: Iterable<string>, look: string, map: string): { files: { name: string; data: Uint8Array }[]; names: Map<string, string>; text: (s: string) => string }; /** Keeps a .pk3 with all its files and says under which name. */ pack(name: string, b: Uint8Array): string; Bad: new (m: string, code?: number) => Error }
 const sum = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 /** The game writes a list of slow files for its loading bar and crashes on its own empty one. One entry prevents that. */
 const minFile = () => { const slow = 'ntextures/mohmenu/black.tga'; return Buffer.from(`3\n1 ${slow.length + 1}\n${slow}\n1\n`); };
@@ -24,21 +24,21 @@ export function history(x: Around) {
   const objsModels = (objs: Iterable<Obj>) => { const l = new Set<string>(); for (const o of objs) if (o.t === 'ent') { const v = o.kv.find(k => k[0] === 'model')?.[1]; if (v && /\.tik$/i.test(v)) l.add(v); } return l; };
   /** Files a map needs that did not come with the game. */
   function needs(objs: Obj[], pak: string) {
-    const tex = new Set<string>(), models = new Set<string>(), found = new Map<string, Set<string>>(), missing = new Set<string>(), stock = (n: string) => !!x.game.paks.find(p => p.name === n)?.stock, note = (p: string, f: string) => { if (stock(p) || p === OWN || p === MODELS) return; const s = found.get(p); if (s) s.add(f); else found.set(p, new Set([f])); };
+    const tex = new Set<string>(), models = new Set<string>(), found = new Map<string, Set<string>>(), missing = new Set<string>(), stock = (n: string) => !!x.game.paks.find(p => p.name === n)?.stock, note = (p: string, f: string) => { if (stock(p) || p === OWN || p.startsWith(MODELS)) return; const s = found.get(p); if (s) s.add(f); else found.set(p, new Set([f])); };
     for (const o of objs) { if (o.t === 'brush' || o.t === 'stones') texturesOf(o).forEach(t => tex.add(t)); else if (o.t === 'smart') { brushesOf(o.data).forEach(b => b.faces.forEach(f => tex.add(f.tex))); doorsOf(o.data).forEach(d => d.leaf.forEach(f => tex.add(f.tex))); } else if (o.t === 'patch') tex.add(o.tex); else if (o.t === 'terrain') o.cells.forEach(c => tex.add(c.tex)); else if (o.t === 'ent') { const v = o.kv.find(k => k[0] === 'model')?.[1]; if (v && /\.tik$/i.test(v)) models.add(v); } }
     for (const t of tex) { if (/^common\//i.test(t)) continue; const k = 'textures/' + t, s = x.assets.shader(k, pak), i = x.assets.image(k, pak); if (s) note(s.pak, k + ' (shader)'); else if (!i) missing.add(k); if (i) note(i.pak.name, i.name); if (s && !stock(s.pak)) for (const w of s.sh.text?.match(/[\w\/\\.-]+\.(tga|jpg)/gi) || []) { const e = x.assets.image(w, pak); if (e) note(e.pak.name, e.name); } }
     for (const m of models) { const k = ('models/' + m.replace(/^models\//i, '')).replace(/\/+/g, '/'), e = x.game.find(k, pak); if (e) note(e.pak.name, e.name); else missing.add(k); }
     return { from: [...found].map(([pak, f]) => ({ pak, files: [...f].sort() })).sort((a, b) => a.pak < b.pak ? -1 : 1), missing: [...missing].sort() };
   }
   const bspOf = (name: string) => join(x.built, x.mapName(name) + '.bsp');
-  function ready(r: OpenMap, name: string) { const p = r.p, f = bspOf(name), c = existsSync(f) ? p.compileOf(sum(readFileSync(f))) : null, objs = [...r.doc.objs.values()]; return { compile: c, current: !!c && (c.step === p.meta.head || !p.between(c.step, p.meta.head).some(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b))), dm: objs.some(o => o.t === 'ent' && o.kv.some(k => k[1] === 'info_player_deathmatch')), needs: needs(objs, p.meta.pak) }; }
+  function ready(r: OpenMap, name: string) { const p = r.p, f = bspOf(name), c = existsSync(f) ? p.compileOf(sum(readFileSync(f))) : null, objs = [...r.doc.objs.values()]; return { compile: c, current: !!c && (c.step === p.meta.head || !p.between(c.step, p.meta.head).some(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b))), dm: objs.some(o => o.t === 'ent' && o.kv.some(k => k[1] === 'info_player_deathmatch')), needs: needs(objs, r.look) }; }
   function exported(r: OpenMap, name: string, mode: string, dir: string, anyway: boolean) {
     const n = x.mapName(name), p = r.p, s = ready(r, n); if (!s.compile) throw new Bad('Compile the map first.'); if (!s.current && !anyway) throw new Bad('The map has changed since it was compiled. Compile it again.', 409); if (!['', 'dm', 'obj'].includes(dir)) throw new Bad('Unknown folder');
-    const base = `maps/${dir ? dir + '/' : ''}${n}`, files: { name: string; data: Uint8Array }[] = [{ name: base + '.bsp', data: readFileSync(bspOf(n)) }, { name: base + '.min', data: minFile() }];
+    const base = `maps/${dir ? dir + '/' : ''}${n}`, files: { name: string; data: Uint8Array }[] = [{ name: base + '.bsp', data: new Uint8Array() }, { name: base + '.min', data: minFile() }];
+    /* Nobody else has the user's objects. Older steps may use some that the map no longer has. */ const l = objsModels(r.doc.objs.values()); if (mode === 'full') p.rewrite(s => { for (const m of s.matchAll(/static[\\/]+\w+\.tik/gi)) l.add(m[0].replace(/\\+/g, '/').toLowerCase()); return s; }); const own = x.models(l, r.look, n), has = new Set<string>(); files[0].data = renameInBsp(readFileSync(bspOf(n)), own.text); for (const f of own.files) { files.push(f); has.add(f.name.toLowerCase()); }
     for (const s of x.scripts.files(r.key)) files.push({ name: base + s.end, data: s.data });
-    /* Nobody else has the textures made for this editor. */ for (const e of ownTextures(r.doc.objs.values(), r.p.meta.pak)) files.push({ name: e.name, data: readEntry(e) });
-    /* Nor the models. */ files.push(...x.models(objsModels(r.doc.objs.values())));
-    if (mode === 'full' || mode === 'openings') { const tmp = join(x.work, `share-${randomUUID()}.tmp`); try { p.share(tmp, n, mode); files.push({ name: base + '.mohedit', data: readFileSync(tmp) }); } finally { rmSync(tmp, { force: true }); } } else if (mode !== 'none') throw new Bad('Unknown choice'); return writeZip(files);
+    /* Nobody else has the textures made for this editor. */ for (const e of ownTextures(r.doc.objs.values(), r.p.meta.pak)) if (!has.has(e.name.toLowerCase())) files.push({ name: e.name, data: readEntry(e) });
+    if (mode === 'full' || mode === 'openings') { const tmp = join(x.work, `share-${randomUUID()}.tmp`); try { p.share(tmp, n, mode); if (own.names.size) { const q = Project.open(tmp); try { q.rewrite(own.text); q.db.exec('VACUUM'); } finally { q.close(); } } files.push({ name: base + '.mohedit', data: readFileSync(tmp) }); } finally { rmSync(tmp, { force: true }); } } else if (mode !== 'none') throw new Bad('Unknown choice'); return writeZip(files);
   }
   const read = (b: Buffer) => { try { return x.openBsp(b); } catch (e) { throw new Bad(e instanceof RangeError ? 'The compiled map in this .pk3 is damaged.' : (e as Error).message); } };
   function imported(b: Buffer, file: string) {

@@ -18,7 +18,9 @@ Then press **Compile and play** and walk through your map in the game a few seco
 - **Shows the real light while you work:** sun, lamps, shadows and bounced light
 - **Compiles in seconds**, with its own map compiler
 - **Lets you renew the textures:** export all pictures of a map with a prompt for an image model, and load the new ones back in
-- **Takes your own 3D models:** a `.glb` from Blender becomes furniture, a prop or a parked vehicle, simplified for the game
+- **Shows everything you can place on one page:** what is in the map and how many triangles it costs, what came with it, and about
+  1,000 objects of the game
+- **Makes objects of your own:** save blocks as an object and place it again and again, or load a `.glb` from Blender, simplified for the game
 - **Never loses a step:** go back to any earlier state, even after closing the editor
 - **Lets an AI build with you:** Claude Code, Codex and others can work in your maps while you watch, or in another one meanwhile
 
@@ -27,7 +29,7 @@ Then press **Compile and play** and walk through your map in the game a few seco
 You need your own copy of the game. Nothing of it is included here.
 
 > **This is an early test version.** It is developed and tested on a Mac with Apple chip. On Windows and on Macs with Intel chip it has
-> hardly been tried, and Safari and Firefox are untested. Building with an AI, new textures and own models are experimental. Keep copies of maps you care about, and
+> hardly been tried, and Safari and Firefox are untested. Building with an AI, new textures and own objects are experimental. Keep copies of maps you care about, and
 > please [report what goes wrong](https://github.com/maurice2k/mohedit/issues).
 
 ## Install
@@ -64,7 +66,7 @@ Your maps are in `Documents/MOH Editor`. Updates never touch them.
 1. **Menu > New** gives you a closed yard with sky, sun and player starts.
 2. Pick **Building** on the left and drag a rectangle on the ground. Move the mouse up for the height, then click.
 3. Pick **Door** or **Window** and click a wall. Doors open in the game.
-4. Pick **Entity**, choose a lamp below, and click where it should go.
+4. Pick **Objects**, choose a lamp below, and click where it should go. Lamps give no light: place a **Light** next to it.
 5. Open **Display** at the top and switch to live light.
 6. Press **Compile and play**.
 
@@ -112,20 +114,31 @@ old textures there, set `r_ext_compressed_textures 0`. The sky is not included. 
 
 New versions of the game's textures are still based on EA's pictures, so think twice before you share them.
 
-## Your own models
+## Objects
 
-**Menu > Models** takes models out of the game and brings new ones in, as `.glb` files that Blender and most other 3D programs know.
+Blocks are for building, objects are for placing: furniture, vehicles, plants, soldiers, weapons, lights, player starts, sounds and triggers.
 
-- **Take one out:** select a thing in the map and press **Save as .glb**.
-- **Bring one in:** choose a `.glb`, say which way it looks and how high it is. The editor converts it, simplifies it if it has too many
-  triangles, and shows what came out before you keep it. A model of 20,000 triangles usually still looks good with 6,000, the size of the
-  largest vehicles in the game.
-- **Use it:** it stands under **Entity > My models**, or takes the place of the selected thing. Players walk through placed models, so the
-  editor can put invisible blocks around it.
+**Map | Objects** at the top switches between your map and the page with all objects. Choose where they are from (in this map, with the map
+you opened, your own, the game), then a kind, or search. Pictures or a list, sorted by how often something is placed or how many triangles it
+costs. **Place in the map** hangs it at the mouse: click to place, Shift+click for several, R turns it. **Show all** selects every one of
+them in the map. The **Objects** tool has the same things in the strip below the map.
 
-It works for things that stand still: furniture, props, parked vehicles. Skeletons and animations are left out. Every model gets a name of
-its own, the game's files stay as they are, and an exported map takes its models along. Claude and Codex can do all of this too
-(`export_model`, `validate_model`, `import_model`, `replace_model`), with files in your map folder.
+### Your own objects
+
+- **From blocks:** select blocks, press **Save as object…** and give it a name. The blocks are kept with it: **Edit its blocks** changes every
+  place it is used in, and **Turn back into blocks** makes plain blocks of it again. Doors, lamps and lights in the selection stay beside it.
+- **From a file:** **Load a .glb…** on the Objects page. Blender and most other 3D programs save this kind of file. Say which way it looks and
+  how high it is. It is simplified if it has too many triangles, and you see what comes out before you keep it. A model of 20,000 triangles
+  usually still looks good with 6,000, the size of the largest vehicles in the game.
+- **From another object:** **Make my own copy** of anything the game or a map has, then change its textures or shape. **Save as .glb** takes it
+  into Blender, **Load a new .glb…** brings it back.
+
+Each one is only for this map or for all your maps, as you choose, and players walk through it, are stopped by a box, or by its shape. The
+game takes at most 24 surfaces in one object, about one for each texture; the editor says so before it saves something the game cannot
+show. Objects stand still: skeletons and animations are left out. The game's files stay as they are, and an exported map takes its objects along.
+
+Claude and Codex can do this too (`save_object`, `my_objects`, `object_to_blocks`, `export_model`, `import_model`, `replace_model`), with
+files in your map folder.
 
 ## Good to know
 

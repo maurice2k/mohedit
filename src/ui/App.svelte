@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { Editor, TOOLS } from './editor.ts';
   import { ui, short, say, fail, type Tool as Kind, type ViewKind } from './state.svelte.ts';
   import { getJson, post, q, type FileInfo } from './api.ts';
   import { toLatin1, get as key } from '../core/map.ts';
+  import { keyOf as thingOf } from '../core/catalog.ts';
   import type { RoomInfo } from '../core/rooms.ts';
   import { FLOOR } from '../core/building.ts';
   import Panel from './Panel.svelte';
@@ -12,7 +13,10 @@
   import History from './History.svelte';
   import Share from './Share.svelte';
   import Pictures from './Pictures.svelte';
-  import Models from './Models.svelte';
+  import Objects from './Objects.svelte';
+  import LoadObject from './LoadObject.svelte';
+  import EditObject from './EditObject.svelte';
+  import SaveObject from './SaveObject.svelte';
   import Claude from './Claude.svelte';
   import Find from './Find.svelte';
   import View from './View.svelte';
@@ -34,8 +38,8 @@
   const nameOf = (k: Kind) => TOOLS.find(t => t[0] === k)![1], keyOf = (k: Kind) => k === 'select' ? '1 or tap S' : '12TV34567890-=CGB'[TOOLS.findIndex(t => t[0] === k)];
   const run = (f: () => Promise<unknown> | void) => async () => { try { ui.error = ''; await f(); } catch (e) { ui.busy = ''; fail((e as Error).message); } };
   onMount(() => { void getJson<{ update: string; page: string }>('version').then(v => { update = { tag: v.update.replace(/^v/, ''), page: v.page }; }).catch(() => {}); ed.mount(view, cv, inset, tag); void run(async () => { ui.busy = 'Starting'; const k = lastKey(), r = k ? await ed.hist.join(k).catch(() => null) : null; if (!r) return ed.newMap(); await ed.openOld(r, 'Everything is as you left it.'); })(); });
-  let pictures: Pictures, models: Models, share: Share, claude: Claude, script: Script, settings: Settings;
-  const safe = () => !ui.dirty || !ui.undo || confirm('This map has changes you have not saved. Leave it anyway? Its steps stay in its history.');
+  let pictures: Pictures, glb: LoadObject, share: Share, claude: Claude, script: Script, settings: Settings;
+  const safe = () => ed.leave() && (!ui.dirty || !ui.undo || confirm('This map has changes you have not saved. Leave it anyway? Its steps stay in its history.'));
   async function showOpen() { list = null; openDlg.showModal(); try { list = await getJson<List>('list'); } catch (e) { openDlg.close(); fail((e as Error).message); } }
   const load = (f: () => Promise<void>) => run(async () => { if (!safe()) return; openDlg.close(); await f(); });
   const match = (l: FileInfo[]) => { const w = find.toLowerCase().split(/\s+/).filter(Boolean); return l.filter(f => w.every(x => (f.path + ' ' + (f.pak || '')).toLowerCase().includes(x))); };
@@ -55,25 +59,38 @@
   const keep = (t: string) => { try { localStorage.setItem('compiler', t); } catch { /* no storage */ } }, keepTool = () => { fitQuality(); keep(tool); };
   let leaks = $state(false), stopped = false, hole = $state.raw<{ text: string; at: [number, number, number]; into: [number, number, number]; ids: number[]; outside: boolean } | null>(null);
   /* Another map has other holes. */ $effect(() => { void ui.key; hole = null; });
-  const toHole = () => { runDlg.close(); ed.showHole(hole!); };
+  const toHole = () => { if (!page('map')) return; runDlg.close(); ed.showHole(hole!); };
   async function compile() {
-    log = []; step = 'Starting'; pct = ''; running = true; done = leaks = stopped = false; hole = null; ed.showLeak([]); await ed.hist.flush().catch(() => {}); const at = ed.doc.head, name = (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60);
-    try { const r = await post('compile?' + q({ name, key: ui.key, quality, tool, ...(tool === 'mohmap' && legacy ? { legacy: '1' } : {}) }), toLatin1(ed.doc.text()) as BodyInit), rd = r.body!.getReader(), dec = new TextDecoder(); let rest = ''; for (;;) { const { value, done: end } = await rd.read(); if (end) break; const l = (rest + dec.decode(value, { stream: true })).split('\n'); rest = l.pop()!; const keep: string[] = []; for (const s of l) { if (s.startsWith('@step ')) { step = s.slice(6); pct = ''; keep.push('', step); } else if (s.startsWith('@pct ')) pct = s.slice(5); else if (s.startsWith('@note ')) keep.push(s.slice(6)); else if (s.startsWith('@done')) { done = true; step = `Finished in ${s.slice(6)} seconds`; } else if (s.startsWith('@fail ')) step = s.slice(6); else if (s.startsWith('@leak ')) { leaks = true; ed.showLeak(JSON.parse(s.slice(6))); keep.push('The map leaks: something inside can see the void. The red line leads to the hole.'); } else if (s.startsWith('@hole ')) { hole = JSON.parse(s.slice(6)); keep.push(hole!.text); } else keep.push(s); } log = [...log, ...keep].slice(-1500); queueMicrotask(() => logEl?.scrollTo(0, 1e9)); } }
+    if (!ed.leave()) return; log = []; step = 'Starting'; pct = ''; running = true; done = leaks = stopped = false; hole = null; ed.showLeak([]); await ed.hist.flush().catch(() => {}); const at = ed.map.head, name = (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60);
+    try { const r = await post('compile?' + q({ name, key: ui.key, quality, tool, ...(tool === 'mohmap' && legacy ? { legacy: '1' } : {}) }), toLatin1(ed.map.text()) as BodyInit), rd = r.body!.getReader(), dec = new TextDecoder(); let rest = ''; for (;;) { const { value, done: end } = await rd.read(); if (end) break; const l = (rest + dec.decode(value, { stream: true })).split('\n'); rest = l.pop()!; const keep: string[] = []; for (const s of l) { if (s.startsWith('@step ')) { step = s.slice(6); pct = ''; keep.push('', step); } else if (s.startsWith('@pct ')) pct = s.slice(5); else if (s.startsWith('@note ')) keep.push(s.slice(6)); else if (s.startsWith('@done')) { done = true; step = `Finished in ${s.slice(6)} seconds`; } else if (s.startsWith('@fail ')) step = s.slice(6); else if (s.startsWith('@leak ')) { leaks = true; ed.showLeak(JSON.parse(s.slice(6))); keep.push('The map leaks: something inside can see the void. The red line leads to the hole.'); } else if (s.startsWith('@hole ')) { hole = JSON.parse(s.slice(6)); keep.push(hole!.text); } else keep.push(s); } log = [...log, ...keep].slice(-1500); queueMicrotask(() => logEl?.scrollTo(0, 1e9)); } }
     catch (e) { step = (e as Error).message; } if (done) await ed.hist.compiled(at, quality, name).catch(() => {}); await look(); running = false;
   }
   const stop = () => { stopped = true; void post('stop').catch(() => {}); };
   /** Compiles as set in the compile window, and starts the game if that worked. What went wrong opens the window with the log. */
   async function go(play: boolean) {
-    if (running || document.querySelector('dialog[open]')) return; (document.activeElement as HTMLElement)?.blur?.(); running = true; step = 'Starting'; pct = ''; ui.error = ''; await ready(); await compile();
+    if (running || document.querySelector('dialog[open]') || !ed.leave()) return; (document.activeElement as HTMLElement)?.blur?.(); running = true; step = 'Starting'; pct = ''; ui.error = ''; await ready(); await compile();
     if (!done) { if (stopped) say('Stopped. Nothing was compiled.'); else { runDlg.showModal(); void lookScript(); } return; }
     if (play) await playAt(false)(); if (!ui.error) say((play ? `Compiled. ${ui.hint}` : `Compiled. ${step}.`) + (leaks ? hole ? ' It leaks.' : ' It leaks: the red line leads to the hole.' : ''));
   }
-  const again = () => { if (!running && !document.querySelector('dialog[open]')) void playAt(false)(); };
+  const again = () => { if (!ed.leave()) return; if (!running && !document.querySelector('dialog[open]')) void playAt(false)(); };
   let bar: Game; const fileName = () => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60);
-  const playAt = (here: boolean) => run(async () => { if (here && ui.view !== '3d') ed.setView('3d'); const dm = ![...ed.doc.objs.values()].some(o => o.t === 'ent' && key(o, 'classname') === 'info_player_start') || [...ed.doc.objs.values()].some(o => o.t === 'ent' && key(o, 'classname') === 'info_player_deathmatch'); if (bar.on()) { await bar.game().reload(fileName()); runDlg.close(); return say('The game has loaded the new version.'); } await bar.game().play(fileName(), dm, here ? bar.game().here(true) : null); bar.watch(); runDlg.close(); say('The game is starting.'); });
-  const floors = $derived.by(() => { void ui.rev; const s = new Set<number>(); for (const o of ed.doc.objs.values()) if (o.t === 'smart') for (let i = 1; i <= o.data.st; i++) s.add(o.data.z + i * (o.data.h + FLOOR)); return [...s].sort((a, b) => a - b).slice(0, 5); });
+  const playAt = (here: boolean) => run(async () => { if (here && ui.view !== '3d') ed.setView('3d'); const dm = ![...ed.map.objs.values()].some(o => o.t === 'ent' && key(o, 'classname') === 'info_player_start') || [...ed.map.objs.values()].some(o => o.t === 'ent' && key(o, 'classname') === 'info_player_deathmatch'); if (bar.on()) { await bar.game().reload(fileName()); runDlg.close(); return say('The game has loaded the new version.'); } await bar.game().play(fileName(), dm, here ? bar.game().here(true) : null); bar.watch(); runDlg.close(); say('The game is starting.'); });
+  const floors = $derived.by(() => { void ui.rev; const s = new Set<number>(); for (const o of ed.map.objs.values()) if (o.t === 'smart') for (let i = 1; i <= o.data.st; i++) s.add(o.data.z + i * (o.data.h + FLOOR)); return [...s].sort((a, b) => a - b).slice(0, 5); });
   function cut(v: number | null) { ui.cut = v; ed.setShow(); }
   function keys(e: KeyboardEvent) { if ((e.metaKey || e.ctrlKey) && !e.altKey) { const k = e.key.toLowerCase(); if (k === 's') { e.preventDefault(); save(e.shiftKey); } else if (k === 'o') { e.preventDefault(); void showOpen(); } else if (document.querySelector('dialog[open]')) return; else if (k === 'enter') { e.preventDefault(); if (e.repeat) return; if (e.shiftKey) again(); else void go(true); } else if (k === 'b' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(false); } else if (k === ',') { e.preventDefault(); void settings.show(); } } }
+  /** The map, or all objects. The map stays as it is behind the page. */
+  function page(to: 'map' | 'objects'): boolean {
+    if (ui.page === to) return true; if (!ed.leave()) return false;
+    if (to === 'objects') { ed.cancel(); ui.pick = picked() || ui.pick; } ui.page = to; return true;
+  }
+  /** What is selected in the map is what the page begins with. */
+  const picked = () => { const d = ed.map, l = new Set(d.selected().map(o => o.t === 'ent' ? o.id : o.ent)), o = l.size === 1 && d.objs.get([...l][0]); return o && o.t === 'ent' ? thingOf(o, ed.as.classes) : ''; };
+  let note = $state(''), noteTimer = 0;
+  /* The page has no room for lasting hints: a new one shows for a while. */
+  $effect(() => { const h = ui.hint; if (untrack(() => ui.page) !== 'objects') return; clearTimeout(noteTimer); note = h; noteTimer = window.setTimeout(() => { note = ''; }, 5000); });
+  $effect(() => { note = ''; if (ui.page === 'map') requestAnimationFrame(() => { if (document.activeElement === document.body) cv.focus(); }); });
+  /* Another map: other objects under the same names. */
+  $effect(() => { void ui.key; untrack(() => { ed.thumbs.forget(); ui.pick = ''; }); });
   const size = (n: number) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1000) + ' KB';
   const VIEWS: [ViewKind, string][] = [['3d', '3D'], ['top', 'Top'], ['front', 'Front'], ['side', 'Side']];
 </script>
@@ -81,38 +98,45 @@
 {#if update.tag}<p class="update">Version {update.tag} is out. Close the editor and run <code>mohedit update</code>. <a href={update.page} target="_blank" rel="noreferrer">What is new</a> <button onclick={() => { update.tag = ''; }}>Later</button></p>{/if}
 {#snippet item(id: string, name: string, keys: string, f: () => void, close: () => void, on = false)}<button {id} class="mi" aria-pressed={on || undefined} onclick={() => { close(); f(); }}><span>{name}</span><kbd>{keys ? short(keys) : ''}</kbd></button>{/snippet}
 {#snippet down()}<svg class="s" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>{/snippet}
+{#snippet states()}{#if running}<div class="work" role="status"><span>{step}{pct ? `, ${pct}%` : ''}</span><button id="stop" onclick={stop}>Stop</button></div>{/if}
+  {#if hole && !running}<div class="leak" role="status"><span>{hole.text}</span><button id="tohole" title="Flies there and selects what is around it" onclick={toHole}>Show it</button><button aria-label="Close" onclick={() => { hole = null; }}>×</button></div>{/if}{/snippet}
 <header>
   <Menu id="mainmenu" label="Menu" cls="ib gh">{#snippet face()}<svg viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>{/snippet}{#snippet children(close)}
     {@render item('new', 'New', '', run(async () => { if (safe()) await ed.newMap(); }), close)}{@render item('open', 'Open…', 'Cmd+O', showOpen, close)}{@render item('save', 'Save', 'Cmd+S', () => save(false), close)}{@render item('saveas', 'Save as…', 'Shift+Cmd+S', () => save(true), close)}<hr />
-    {@render item('findbtn', 'Find…', 'Cmd+F', () => ed.find.panel(ui.panel ? '' : 'find'), close, !!ui.panel)}{@render item('history', 'History', '', () => { ui.panel = ''; ui.history = ui.history ? '' : 'steps'; }, close, !!ui.history)}<hr />
-    {@render item('claudebtn', 'Claude', '', () => void claude.show(), close)}{@render item('scriptbtn', 'Script', '', () => void script.show(), close)}{@render item('texturesbtn', 'Textures…', '', () => void pictures.show(), close)}{@render item('modelsbtn', 'Models…', '', () => void models.show(), close)}<hr />
+    {@render item('findbtn', 'Find…', 'Cmd+F', () => { page('map'); ed.find.panel(ui.panel ? '' : 'find'); }, close, !!ui.panel)}{@render item('history', 'History', '', () => { page('map'); ui.panel = ''; ui.history = ui.history ? '' : 'steps'; }, close, !!ui.history)}<hr />
+    {@render item('claudebtn', 'Claude', '', () => void claude.show(), close)}{@render item('scriptbtn', 'Script', '', () => void script.show(), close)}{@render item('texturesbtn', 'Textures…', '', () => void pictures.show(), close)}{@render item('objectsbtn', 'Objects', '', () => page('objects'), close, ui.page === 'objects')}<hr />
     {@render item('settingsbtn', 'Settings…', 'Cmd+,', () => void settings.show(), close)}{/snippet}</Menu>
   <h1 title={ui.pak}>{ui.name || 'untitled'}</h1>{#if ui.dirty}<span class="mut">Unsaved</span>{/if}
   <button id="undo" class="ib gh" disabled={!ui.undo} title={ui.undo ? `Undo: ${ui.undo}` : 'Undo'} aria-label="Undo" onclick={() => ed.undo()}><svg viewBox="0 0 16 16"><path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H6" /></svg></button><button id="redo" class="ib gh" disabled={!ui.redo} title={ui.redo ? `Redo: ${ui.redo}` : 'Redo'} aria-label="Redo" onclick={() => ed.redo()}><svg viewBox="0 0 16 16"><path d="m10.5 3 3 3-3 3M13.5 6H6a3.500 3.500 0 0 0 0 7h4" /></svg></button>
+  <div class="seg" role="group" aria-label="Page"><button id="tomap" aria-pressed={ui.page === 'map'} onclick={() => page('map')}>Map</button><button id="toobjects" aria-pressed={ui.page === 'objects'} onclick={() => page('objects')}>Objects</button></div>
   <span class="gap"></span>
+  {#if ui.page === 'objects'}<button id="objload" onclick={() => glb.show()}>Load a .glb…</button><button id="objsave" onclick={() => ed.startSave()}>Save as object…</button>{:else}
   <div class="seg" role="group" aria-label="View">{#each VIEWS as [v, n]}<button aria-pressed={ui.view === v} onclick={() => ed.setView(v)}>{n}</button>{/each}</div>
   <View {ed} {floors} {cut} />
-  <label class="grid">Grid <select id="grid" aria-label="Grid" bind:value={ui.grid} onchange={() => ed.redraw()}>{#each [1, 2, 4, 8, 16, 32, 64, 128, 256] as g}<option value={g}>{g}</option>{/each}</select></label>
+  <label class="grid">Grid <select id="grid" aria-label="Grid" bind:value={ui.grid} onchange={() => ed.redraw()}>{#each [1, 2, 4, 8, 16, 32, 64, 128, 256] as g}<option value={g}>{g}</option>{/each}</select></label>{/if}
   <span class="gap"></span>
   <div class="go"><button class="hot" id="run" disabled={running} title={`Compiles the map and starts the game with it. ${short('Cmd+Enter')}`} onclick={() => void go(true)}><svg class="s" viewBox="0 0 16 16"><path d="M4.5 2.8v10.4l8.5-5.2z" fill="currentColor" /></svg>{running ? 'Compiling' : 'Compile and play'}</button>
     <Menu id="runmore" label="More ways to compile and play" cls="hot" right width={230}>{#snippet face()}{@render down()}{/snippet}{#snippet children(close)}
       {#if !running}{@render item('runplay', 'Compile and play', 'Cmd+Enter', () => void go(true), close)}{@render item('runonly', 'Compile only', 'Cmd+B', () => void go(false), close)}{@render item('runlast', 'Play last compile', 'Shift+Cmd+Enter', again, close)}<hr />{/if}
       {@render item('runset', 'Quality, log, export…', '', showRun, close)}{/snippet}</Menu></div>
 </header>
+<div class="map" inert={ui.page !== 'map'}>
 <nav aria-label="Tools">{#each RAIL as [k, d, first] (k)}<button data-t={k} class={first ? 'first' : ''} aria-pressed={ui.tool === k} title={`${nameOf(k)} (${keyOf(k)})`} onclick={() => ed.setTool(k)}><svg viewBox="0 0 18 18"><path {d} /></svg>{nameOf(k)}</button>{/each}</nav>
 <main bind:this={view}>
   <canvas bind:this={cv} tabindex="0" aria-label="Map view" style:cursor={ui.grab ? 'grab' : ui.tool === 'select' ? 'default' : 'crosshair'}></canvas>
-  <div class={['hint', ui.error && 'bad']} role="status">{ui.error || ui.busy || ui.hint}</div>
+  <div class={['hint', ui.error && 'bad']} role="status">{ui.edit ? '' : ui.error || (ui.held ? '' : ui.busy || ui.hint)}</div>
   <div class="tag" bind:this={tag} hidden></div>
-  {#if running}<div class="work" role="status"><span>{step}{pct ? `, ${pct}%` : ''}</span><button id="stop" onclick={stop}>Stop</button></div>{/if}
-  {#if hole && !running}<div class="leak" role="status"><span>{hole.text}</span><button id="tohole" title="Flies there and selects what is around it" onclick={toHole}>Show it</button><button aria-label="Close" onclick={() => { hole = null; }}>×</button></div>{/if}
-  {#if ui.unrecorded}<div class="who bad" role="status">{ui.unrecorded}</div>{:else if ui.people.length}<div class="who"><div role="status">{#each ui.people as p}<div><b>{p.name}</b>: {p.text}</div>{/each}</div><label class="check" title="The view goes where they work"><input id="follow" type="checkbox" bind:checked={ui.follow} />Follow</label></div>{/if}
+  {#if ui.page === 'map'}{@render states()}{/if}
+  <EditObject {ed} />
+  {#if ui.unrecorded}<div class="who bad" role="status">{ui.unrecorded}</div>{:else if ui.people.length && !ui.edit}<div class="who"><div role="status">{#each ui.people as p}<div><b>{p.name}</b>: {p.text}</div>{/each}</div><label class="check" title="The view goes where they work"><input id="follow" type="checkbox" bind:checked={ui.follow} />Follow</label></div>{/if}
   <Game {ed} mapName={fileName} bind:this={bar} />
   {#if ui.hidden.length}<div class="hidden" role="status"><span>Hidden: {ui.hidden.slice(0, 4).join(', ')}{ui.hidden.length > 4 ? ` and ${ui.hidden.length - 4} more` : ''}</span><button id="showall" title="Shift+H" onclick={() => ed.find.showAll()}>Show everything</button></div>{/if}
   <button class="inset" bind:this={inset} onclick={() => ed.setView(ui.view === '3d' ? 'top' : '3d')}><span>{ui.view === '3d' ? 'Top' : '3D'}</span></button>
 </main>
 <aside aria-label="Properties">{#if ui.panel}<section><Find {ed} /></section>{:else if ui.history}<section><History {ed} /></section>{:else}<Panel {ed} />{/if}</aside>
-<Strip {ed} />
+<Strip {ed} all={() => page('objects')} />
+</div>
+{#if ui.page === 'objects'}<div class="notes">{#if ui.error}<div class="hint bad" role="alert">{ui.error}<button aria-label="Close" onclick={() => { ui.error = ''; }}>×</button></div>{:else if ui.busy || note}<div class="hint" role="status">{ui.busy || note}</div>{/if}{@render states()}</div>{/if}
 
 <dialog bind:this={openDlg}>
   <div class="dh"><h2>Open a map</h2><button onclick={() => fileIn.click()}>From a file</button><button onclick={() => openDlg.close()}>Close</button></div>
@@ -139,11 +163,13 @@
 <Claude bind:this={claude} />
 <Settings bind:this={settings} />
 <Script {ed} bind:this={script} />
-<Models {ed} bind:this={models} />
+<Objects {ed} load={o => glb.show(o)} />
+<LoadObject {ed} bind:this={glb} />
+<SaveObject {ed} />
 <Pictures {ed} bind:this={pictures} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
 <Share {ed} bind:this={share} mapName={() => (ui.name || 'untitled').replace(/[^\w-]/g, '_').slice(0, 60)} />
 <style>
-  header{grid-area:top;--h:28px;position:relative;z-index:20;display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}header>:global(*){flex:none}header button{white-space:nowrap}h1{font-size:13px;font-weight:600;margin:0 2px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header .gap{flex:1 1 0}.grid{display:flex;gap:6px;align-items:center}.grid select{width:58px;padding:0 4px}
+  header{grid-area:top;--h:28px;position:relative;z-index:20;display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}header>:global(*){flex:none}header button{white-space:nowrap}h1{font-size:13px;font-weight:600;margin:0 2px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header .gap{flex:1 1 0}#tomap{margin-left:6px}#toobjects{margin-right:4px}.grid{display:flex;gap:6px;align-items:center}.grid select{width:58px;padding:0 4px}
   header :global(.ib){display:inline-flex;align-items:center;justify-content:center;width:28px;padding:0}header :global(.gh){border-color:transparent;background:none}header :global(.gh:hover:not(:disabled)){background:var(--over)}header :global(.dd::after){content:'';display:inline-block;margin:0 0 2px 7px;border:4px solid transparent;border-top-color:currentColor;transform:translateY(3px)}header :global(.marked){border-color:var(--hot)}
   .go{display:flex}#run{display:inline-flex;align-items:center;gap:6px;border-radius:4px 0 0 4px;padding:0 12px}.go :global(#runmore){border-radius:0 4px 4px 0;border-left-color:color-mix(in srgb,var(--hot) 60%,#000);width:26px;padding:0;display:grid;place-items:center}
   .mi{display:flex;width:100%;min-height:28px;align-items:center;justify-content:space-between;gap:20px;border:0;background:none;text-align:left}.mi:hover:not(:disabled){background:var(--over)}.mi kbd{font:inherit;color:var(--dim)}.mi[aria-pressed]{background:var(--key);color:var(--keyink)}.mi[aria-pressed] kbd{color:inherit}header hr{border:0;border-top:1px solid var(--line);margin:4px 0}
@@ -155,6 +181,7 @@
   .hidden{position:absolute;left:10px;right:230px;bottom:56px;width:fit-content;display:flex;gap:10px;align-items:center;background:var(--hot);color:var(--hotink);padding:4px 5px 4px 11px;border-radius:5px;font-weight:600}.hidden button{min-height:26px;color:var(--ink);flex:none}
   .leak{position:absolute;left:10px;bottom:102px;width:max-content;max-width:min(520px,calc(100% - 240px));display:flex;gap:8px;align-items:center;background:#8c1f0a;color:#f4f1e4;padding:6px 6px 6px 11px;border-radius:5px}.leak button{color:var(--ink);flex:none}
   .work{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--hot);color:var(--hotink);font-weight:600;padding:4px 5px 4px 11px;border-radius:5px;white-space:nowrap}.work button{color:var(--ink)}
+  .map{display:contents}.map[inert]{visibility:hidden}.notes{grid-row:2/4;grid-column:1/-1;z-index:7;pointer-events:none;position:relative}.notes>:global(*){pointer-events:auto}  .notes .work{top:auto;bottom:64px}.notes .hint{left:50%;top:auto;bottom:20px;transform:translateX(-50%)}.notes .hint.bad{display:flex;gap:10px;align-items:center;pointer-events:auto}.notes .hint button{border:0;background:none;color:inherit;font-size:16px}
   .tag{position:absolute;pointer-events:none;background:#1e2018;color:#fff;padding:2px 8px;border-radius:4px;font-weight:600;white-space:nowrap;transform:translate(16px,-34px)}
   .inset{position:absolute;right:10px;bottom:10px;width:208px;height:176px;border:1px solid #1e2018;border-radius:4px;background:none;padding:0;display:flex;align-items:flex-start}.inset span{background:#1e2018;color:#fff;padding:1px 8px 3px}
   aside{grid-area:side;overflow:auto;border-left:1px solid var(--line);background:var(--pane)}

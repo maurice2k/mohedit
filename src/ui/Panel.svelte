@@ -10,6 +10,8 @@
   import Shape from './Shape.svelte';
   import Terrain from './Terrain.svelte';
   import Mason from './Mason.svelte';
+  import Thing from './Thing.svelte';
+  import { isThing, sortOut } from '../core/placed.ts';
   import type { Gap } from '../core/cutwall.ts';
   import { SHAPES, type Shape as Form } from '../core/shapes.ts';
   import { get, touched, DETAIL, type Brush, type Entity, type Smart } from '../core/map.ts';
@@ -25,6 +27,10 @@
   const addOpening = (kind: 'door' | 'window') => { let id = 0; ed.smart(b!.id, 'Add ' + kind, d => { const k = s.part!.k!, f = B.frame(d, k)!, win = kind === 'window'; for (let i = 0; i < 200; i++) { const u = (f.lo + f.hi) / 2 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 8, t = B.fitOpening(d, { id: 0, k, kind, u: Math.round(u / 8) * 8, w: win ? 64 : 56, h: win ? 64 : 104, sill: win ? 40 : 0, ...(!win && ui.leaf.on ? { leaf: { tex: ui.leaf.tex } } : {}) }, f); if (t.w >= 24 && !B.clash(d, t, f)) { id = d.n++; d.open.push({ ...t, id }); return { k, o: id }; } } ui.error = 'No room left on this wall.'; }); };
   const size = $derived(s.box ? s.box.max.map((v, i) => Math.round((v - s.box!.min[i]) * 8) / 8) : []), detail = $derived(s.brushes.length > 0 && s.brushes.every(o => o.faces.some(f => f.c & DETAIL || /\+surfaceparm detail/.test(f.ext))));
   const groups = $derived.by(() => { void ui.rev; return [...ed.as.classes.values()].filter(c => !c.min).map(c => c.name); });
+  const thing = $derived(isThing(s.one) ? s.one : null), can = $derived((void ui.rev, !ui.edit && sortOut(ed.doc, ed.doc.sel.ids).blocks.length));
+  /** What blocks can do in the game, in plain words. Any other kind goes by its name. */
+  const DOES: [string, string][] = [['func_rotatingdoor', 'Door that turns'], ['func_door', 'Door that slides'], ['func_window', 'Window that breaks']]; let other = $state(false);
+  const does = (v: string) => { other = v === '?'; if (other) return; if (!v) return ed.toWorld(); if (s.ent) ed.setKey(s.ent.id, 'classname', v); else ed.makeEntity(v); };
   const pic = (c: HTMLCanvasElement, n: string) => { ed.as.thumb(n, c); };
   const ICON: Record<Form, string> = { box: 'M6 11 16 6 26 11V22L16 27 6 22ZM6 11 16 16 26 11M16 16V27', free: 'M5 8H18V15H27V26H5Z', ramp: 'M4 25H28V8ZM4 25', round: 'M7 9A9 3.5 0 0 0 25 9 9 3.5 0 0 0 7 9V23A9 3.5 0 0 0 25 23V9', cone: 'M16 5 7 23A9 3.5 0 0 0 25 23Z', pyramid: 'M16 5 5 22 16 27 27 22ZM16 5V27', arch: 'M4 26V7H28V26H24A8 9 0 0 0 8 26Z' };
   void touched; void solid;
@@ -41,7 +47,7 @@
   {#if s.group}{#key s.group.id + s.group.name}<label class="gname">Group <input id="groupname" value={s.group.name} onchange={e => ed.rename(s.group!.id, e.currentTarget.value)} /></label>{/key}
     <p>{#if s.inner}One part of the group. Dragging moves the whole group; {kb('Option+drag')} moves only this part.{:else}{s.sel.length} parts. Click again to pick one part.{/if}</p>
     <div class="acts">{#if s.inner}<button onclick={() => ed.select(ed.members(s.group!.id))}>Whole group</button>{/if}<button id="ungroup" onclick={() => ed.ungroup()}>Ungroup</button></div>
-  {:else if s.sel.length > 1}<div class="acts"><button id="group" class="hot" onclick={() => ed.group()}>Group these</button></div>{/if}
+  {:else if s.sel.length > 1}<div class="acts"><button id="group" class="main" onclick={() => ed.group()}>Group these</button></div>{/if}
 {/snippet}
 {#snippet tex()}
   {@const fine = (void ui.rev, ed.sharpness())}
@@ -51,6 +57,7 @@
   <div class="ln"><span class="lb">Align</span><button id="fit" title={`Stretches the picture over the ${on}`} onclick={() => ed.fitFace()}>Fit</button><button id="align" title="Same size everywhere, running on from part to part" onclick={() => ed.alignFaces()}>Line up</button><button id="retex" title="Normal size and position again" onclick={() => ed.resetTexture()}>Reset</button></div>
   {#if fine !== null}<div class="ln" title="More light points on these faces. Compiling takes longer."><label class="lb" for="sharp">Shadows</label><select id="sharp" aria-label="Shadow edges" value={String(fine)} onchange={e => ed.sharpen(Number(e.currentTarget.value))}><option value="0">Normal</option><option value="8">Sharp</option><option value="4">Very sharp</option>{#if ![0, 4, 8].includes(fine)}<option value={String(fine)}>Every {fine} units</option>{/if}</select></div>{/if}
 </section>{/snippet}
+{#if ui.held || (ui.tool === 'entity' && !s.sel.length)}<Thing {ed} />{:else}
 {#if ui.tool === 'block'}<section>
   <h2>New block</h2><div class="shapes">{#each SHAPES as [k, n] (k)}<button data-shape={k} aria-pressed={ui.shape === k} onclick={() => { ui.shape = k; }}><svg viewBox="0 0 32 32" aria-hidden="true"><path d={ICON[k]} /></svg>{n}</button>{/each}</div>
   {#if ui.shape === 'round' || ui.shape === 'cone' || ui.shape === 'arch'}<Num label="Sides" value={ui.sides} step={2} min={4} max={32} set={v => { ui.sides = Math.round(v); }} />{/if}
@@ -66,19 +73,22 @@
   {#if k === 'door'}{@render leaf(ui.leaf.on ? ui.leaf : null, l => { if (l) Object.assign(ui.leaf, { on: true, tex: l.tex, double: !!l.double, right: !!l.right }); else ui.leaf.on = false; })}{/if}
 </section>{/if}
 {#if ui.tool === 'curve'}<Curves {ed} />{/if}
-{#if ui.tool === 'mason' || s.one?.t === 'stones'}<Mason {ed} />{#if s.group}<section>{@render grp()}</section>{/if}{#if s.one}<Shape {ed} upright />{/if}
+{#if ui.tool === 'mason' || s.one?.t === 'stones'}<Mason {ed} />{#if s.group}<section>{@render grp()}</section>{/if}{#if s.one?.t === 'stones'}<section><div class="acts" style="margin-top:0"><button onclick={() => ed.startSave()}>Save as object…</button></div></section>{/if}{#if s.one}<Shape {ed} upright />{/if}
 {:else if ui.tool === 'terrain'}<Terrain {ed} />
+{:else if !s.sel.length && ui.edit}
+  <section><h2>{ui.edit.name}</h2><span class="mut">Nothing selected</span></section><section><p>Click a block to change it, or draw new ones with the tools on the left. Textures work too.</p><p>The dimmed map around it is only there to look at.</p></section>
 {:else if !s.sel.length}
   <section><h2>Map settings</h2><span class="mut">Nothing selected</span></section>
   {#if s.world}<section><Keys {ed} ent={s.world} /></section>{/if}
   {@const bad = (void ui.rev, [...ed.doc.objs.values()].filter(broken).map(o => o.id))}
-  {#if bad.length}<section><p id="broken">{bad.length === 1 ? '1 brush in this map is' : `${bad.length} brushes in this map are`} not closed on all sides. The game leaves {bad.length === 1 ? 'it' : 'them'} out, and so does this view.</p><div class="acts"><button id="pickbroken" onclick={() => ed.select(bad)}>Select {bad.length === 1 ? 'it' : 'them'}</button></div></section>{/if}
+  {#if bad.length}<section><p id="broken">{bad.length === 1 ? '1 block in this map is' : `${bad.length} blocks in this map are`} not closed on all sides. The game leaves {bad.length === 1 ? 'it' : 'them'} out, and so does this view.</p><div class="acts"><button id="pickbroken" onclick={() => ed.select(bad)}>Select {bad.length === 1 ? 'it' : 'them'}</button></div></section>{/if}
   <Doubles {ed} />
   {@const hex = (c: number[]) => '#' + c.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}
   <section><h3>Fog</h3>
   <Num label="Hides beyond" value={ui.fog?.d ?? 0} step={250} min={0} max={60000} set={v => ed.setFog(v, ui.fog?.c ?? null)} />
   {#if ui.fog}<div class="row"><label for="fogc">Color</label><input id="fogc" type="color" value={hex(ui.fog.c)} onchange={e => { const h = e.currentTarget.value; ed.setFog(ui.fog!.d, [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number]); }} /></div>{/if}
   {#if ui.fog?.from}<p>This fog comes from {ui.fog.from}. Your own compiled map does not run that script.</p><div class="acts"><button id="keepfog" onclick={() => ed.setFog(ui.fog!.d, ui.fog!.c)}>Keep this fog in the map</button></div>{:else if !ui.fog}<p>0 means no fog. Shows in Live and Compiled light.</p>{/if}</section>
+{:else if thing}<Thing {ed} ent={thing} group={s.group ? grp : undefined} /><Shape {ed} />
 {:else if face && s.face}
   <section><h2>{s.faces > 1 ? `${s.faces} faces` : 'Face'}</h2><p>{face.tex}</p>
   <Num label="Move sideways" value={face.shift[0]} step={ui.grid} set={v => ed.editFace(f => ({ ...f, shift: [v, f.shift[1]] }))} /><Num label="Move up" value={face.shift[1]} step={ui.grid} set={v => ed.editFace(f => ({ ...f, shift: [f.shift[0], v] }))} />
@@ -108,24 +118,25 @@
   <div class="acts"><button onclick={() => addOpening('door')}>Add door</button><button onclick={() => addOpening('window')}>Add window</button>{#if s.part.k[0] === 'i'}<button onclick={() => ed.remove()}>Delete</button>{/if}<button onclick={() => ed.select([b!.id])}>Whole building</button></div></section>
 {:else if b}
   {@const d = b.data}
-  <section><div class="head"><h2>Building</h2>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>{@render grp()}<p>{d.pts.length} outer walls, {B.brushesOf(d).length} brushes. Drag the roof or a floor to move it.</p></section>
+  <section><div class="head"><h2>Building</h2>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>{@render grp()}<p>{d.pts.length} outer walls, {B.brushesOf(d).length} blocks. Drag the roof or a floor to move it.</p></section>
   <section>  <Num label="Floors" value={d.st} min={1} max={8} set={v => set('Floors', x => { x.st = Math.round(v); })} /><Num label="Room height" value={d.h} step={8} min={96} max={256} set={v => set('Room height', x => { x.h = v; })} /><Num label="Wall thickness" value={d.t} step={4} min={8} max={48} set={v => set('Wall thickness', x => { if (B.outlineOk(x.pts, v)) x.t = v; })} /><Num label="Base height" value={d.z} step={ui.grid} set={v => set('Base height', x => { x.z = v; })} />
   </section><section><h3>Roof</h3><div class="seg">{#each [['flat', 'Flat'], ['gable', 'Gable'], ['hip', 'Hip']] as [k, n]}<button aria-pressed={d.roof === k} disabled={!B.roofOk(d, k)} onclick={() => set('Roof', x => { x.roof = k as 'flat'; })}>{n}</button>{/each}</div>
   {#if d.roof !== 'flat'}<div style="margin-top:8px"><Num label="Roof height" value={d.rh} step={16} min={32} max={512} set={v => set('Roof height', x => { x.rh = v; })} /></div>{/if}{#if !B.roofOk(d, 'hip')}<p>Sloped roofs need a shape without inward corners.</p>{/if}
-  <div class="acts"><button onclick={() => ed.explode()}>Turn into brushes</button></div></section>
+  <div class="acts"><button onclick={() => ed.explode()}>Turn into blocks</button><button onclick={() => ed.startSave()}>Save as object…</button></div></section>
   <Shape {ed} upright />
 {:else}
-  <section><div class="head"><div><h2>{s.ent ? get(s.ent, 'classname') : s.sel.length === 1 ? { brush: 'Brush', patch: 'Curved patch', terrain: 'Terrain', smart: 'Building', stones: 'Garden wall', unknown: 'Unknown object', ent: '' }[s.one!.t] : `${s.sel.length} objects`}</h2><span class="mut">{size.join(' × ')} units</span></div>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{#if s.brushes.length}{@render tool('carve', 'Cut out of others', PIC.carve, () => ed.carve())}{/if}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>
+  <section><div class="head"><div><h2>{s.ent ? get(s.ent, 'classname') : s.sel.length === 1 ? { brush: 'Block', patch: 'Curve', terrain: 'Terrain', smart: 'Building', stones: 'Garden wall', unknown: 'Unknown object', ent: '' }[s.one!.t] : s.brushes.length === s.sel.length ? `${s.sel.length} blocks` : `${s.sel.length} things`}</h2><span class="mut">{size.join(' × ')} units</span></div>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{#if s.brushes.length}{@render tool('carve', 'Cut out of others', PIC.carve, () => ed.carve())}{/if}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>
   {@render grp()}{#if s.brushes.some(broken)}<p>Not closed on all sides: the game leaves this out. It can only be deleted.</p>{/if}
-  {#if s.wall}<p>Wall with {s.wall.open.length} opening{s.wall.open.length > 1 ? 's' : ''}. Click again to pick one brush.</p><div class="acts"><button onclick={() => ed.forgetWall(s.wall!.id)}>Make ordinary brushes</button></div>{/if}
-  {#if s.brushes.length}<label class="check"><input type="checkbox" checked={detail} onchange={e => ed.setDetail(e.currentTarget.checked)} />Detail, does not split the map</label>{/if}</section>
+  {#if s.wall}<p>Wall with {s.wall.open.length} opening{s.wall.open.length > 1 ? 's' : ''}. Click again to pick one block.</p><div class="acts"><button onclick={() => ed.forgetWall(s.wall!.id)}>Make ordinary blocks</button></div>{/if}
+  {#if s.brushes.length && !ui.edit}<label class="check"><input type="checkbox" checked={detail} onchange={e => ed.setDetail(e.currentTarget.checked)} />Detail, does not split the map</label>{/if}
+  {#if can}<div class="acts"><button id="saveobj" onclick={() => ed.startSave()}>Save as object…</button></div><p class="then">Then you can place it again and again.</p>{/if}</section>
   {@const up = s.ent ? (void ui.rev, ed.upright(s.ent)) : null}
   {#if s.ent && up !== null}<section><p id="upright">The game puts this vehicle on its wheels, whatever its angle, because it can drive.</p>{#if up}<div class="acts"><button id="scenery" title={up} onclick={() => ed.toScenery(s.ent!.id)}>Keep this angle, never drives</button></div>{/if}</section>{/if}
   {#if s.ent}<section><Keys {ed} ent={s.ent} />{#each ed.links(s.ent) as l (l.id + l.text)}<button class="link" onclick={() => ed.goTo(l.id)}>{l.text}</button>{/each}</section>{/if}
   <Shape {ed} />
   {#if s.brushes.length || s.sel.some(o => o.t === 'patch')}{@render tex()}{/if}
   {#if ui.tool !== 'curve' && s.sel.some(o => o.t === 'patch')}<Curves {ed} />{/if}
-  {#if s.sel.some(o => o.t === 'brush' || o.t === 'patch')}<section><h3>Entity</h3>{#if s.ent}<button onclick={() => ed.toWorld()}>Back to plain brushes</button>{:else}<form class="mk" onsubmit={e => { e.preventDefault(); ed.makeEntity(cls.trim()); }}><input id="mkent" list="brushclasses" placeholder="func_rotatingdoor" bind:value={cls} /><button disabled={!cls.trim()}>Make</button></form><datalist id="brushclasses">{#each groups as g}<option value={g}></option>{/each}</datalist>{/if}</section>{/if}
+  {#if s.sel.some(o => o.t === 'brush' || o.t === 'patch')}<section><h3>What it does</h3>{#if !ui.edit}{@const now = s.ent ? get(s.ent, 'classname') || '' : ''}<select id="does" aria-label="What it does" value={other ? '?' : now} onchange={e => does(e.currentTarget.value)}><option value="">Nothing special</option>{#each DOES.filter(d => groups.includes(d[0]) || d[0] === now) as [v, n] (v)}<option value={v}>{n}</option>{/each}{#if now && !DOES.some(d => d[0] === now)}<option value={now}>{now}</option>{/if}<option value="?">Something else…</option></select><p class="then">{now ? `Name in the game: ${now}` : 'A plain part of the map.'}</p>{:else}<p>In an object, blocks have no task of their own.</p>{/if}{#if other && !ui.edit}<form class="mk" onsubmit={e => { e.preventDefault(); does(cls.trim()); }}><input id="mkent" list="brushclasses" placeholder="func_rotatingdoor" bind:value={cls} /><button disabled={!cls.trim()}>Use</button></form><datalist id="brushclasses">{#each groups as g}<option value={g}></option>{/each}</datalist>{/if}</section>{/if}
 {/if}
-{#if s.sel.length && ui.tool !== 'block'}<More {ed} />{/if}
-<style>.head{display:flex;gap:4px;align-items:flex-start;margin-bottom:4px}.head>:first-child{flex:1}.head h2{margin:0}.shapes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px}.shapes button{display:grid;justify-items:center;height:auto;padding:4px 2px}.shapes svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.leafs{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.leafs button{padding:2px;height:auto;line-height:0}.leafs button[aria-pressed=true]{outline:2px solid var(--key);outline-offset:0}.leafs canvas{width:28px;height:56px}.gname{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}.link{margin:0 4px 4px 0}.mk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}.seg button{flex:1}</style>
+{#if s.sel.length && ui.tool !== 'block'}<More {ed} />{/if}{/if}
+<style>.head{display:flex;gap:4px;align-items:flex-start;margin-bottom:4px}.head>:first-child{flex:1}.head h2{margin:0}.shapes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px}.shapes button{display:grid;justify-items:center;height:auto;padding:4px 2px}.shapes svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.leafs{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.leafs button{padding:2px;height:auto;line-height:0}.leafs button[aria-pressed=true]{outline:2px solid var(--key);outline-offset:0}.leafs canvas{width:28px;height:56px}.gname{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}.link{margin:0 4px 4px 0}.mk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}.seg button{flex:1}.then{margin-top:4px}#does{width:100%}</style>

@@ -7,7 +7,7 @@ import { plainOf } from './masonry.ts';
 
 /* ---- kinds, for hiding ---- */
 /** Kinds that can be left out of the view. The last ones only show with Helpers on. */
-export const KINDS = [['brushes', 'Brushes and buildings'], ['detail', 'Detail brushes'], ['curves', 'Curves'], ['terrain', 'Terrain'], ['water', 'Water'], ['models', 'Models'], ['lights', 'Light sources'], ['markers', 'Player starts, sounds, others'], ['triggers', 'Triggers'], ['clip', 'Clip'], ['hint', 'Hint and skip'], ['sky', 'Sky'], ['nodes', 'Path nodes'], ['tools', 'Other helpers']] as const;
+export const KINDS = [['brushes', 'Brushes and buildings'], ['detail', 'Detail brushes'], ['curves', 'Curves'], ['terrain', 'Terrain'], ['water', 'Water'], ['models', 'Objects'], ['lights', 'Lights'], ['markers', 'Player starts, sounds, others'], ['triggers', 'Triggers'], ['clip', 'Clip'], ['hint', 'Hint and skip'], ['sky', 'Sky'], ['nodes', 'Path nodes'], ['tools', 'Other helpers']] as const;
 export type Kind = typeof KINDS[number][0];
 export const HELPERS = new Set<Kind>(['triggers', 'clip', 'hint', 'sky', 'nodes', 'tools']);
 type Parms = (tex: string) => string[] | undefined;
@@ -97,7 +97,7 @@ export function linksOf(doc: Doc, ids?: Set<number>): Link[] {
 const callIt = (cls: string) => /door/i.test(cls) ? 'door' : /trigger/i.test(cls) ? 'trigger' : /light/i.test(cls) ? 'light' : (/([a-z]+)\d*$/i.exec(cls)?.[1] || 'thing').toLowerCase();
 /** Makes `a` point to `b`. A name `b` has already stays; if not, it takes the one `a` looks for in vain, or a new one. */
 export function link(doc: Doc, t: Tx, a: Entity, b: Entity): { name: string; was: string } {
-  if (a.id === b.id) throw new Error('A thing cannot be linked to itself.'); if (a.id === doc.world || b.id === doc.world) throw new Error('Only entities can be linked. Make the brush an entity first.');
+  if (a.id === b.id) throw new Error('A thing cannot be linked to itself.'); if (a.id === doc.world || b.id === doc.world) throw new Error('Plain blocks cannot be linked. Choose what they do first, for example a door.');
   const was = targetOf(a); let name = nameOf(b); if (!name) { const lost = was && ![...doc.objs.values()].some(o => o.t === 'ent' && nameOf(o).toLowerCase() === was.toLowerCase()); if (lost) name = was; else { const s = takenNames(doc); name = freeName(s, callIt(get(b, 'classname') || '') + '0'); } t.set(withKey(b, 'targetname', name)); }
   if (was !== name) t.set(withKey(doc.objs.get(a.id) as Entity, 'target', name)); return { name, was: was === name ? '' : was };
 }

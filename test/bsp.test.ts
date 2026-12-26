@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { Game, readEntry } from '../server/paks.ts';
 import { Assets } from '../server/assets.ts';
 import { readBsp } from '../src/core/bsp.ts';
-import { parseMap, latin1, type Brush, type Terrain } from '../src/core/map.ts';
+import { parseMap, latin1, type Brush, type Face, type Terrain } from '../src/core/map.ts';
 import { parseTik } from '../src/core/model.ts';
 import { solid, isValid, texel } from '../src/core/geom.ts';
 const built = fileURLToPath(new URL('../work/game/main/maps/', import.meta.url)), game = needsGame.skip ? { paks: [] } as unknown as Game : new Game(GAME), as = new Assets(game), opts = (pak = '') => ({ size: (n: string) => { const t = as.tex(n, pak); return [t.w, t.h] as [number, number]; }, props: (m: string) => as.props(m, pak), className: (m: string) => as.model(m) ? undefined : undefined });
@@ -33,4 +33,15 @@ test('terrain comes back with the heights and holes of EA\'s source', { skip: pa
 });
 test('detail brushes can be told from the compiled tree', { skip: part > 0 || needsGame.skip }, () => {
   for (const n of ['maps/dm/mohdm1.bsp', 'maps/dm/mohdm7.bsp', 'maps/m1l1.bsp']) { const b = readEntry(game.find(n)!), a = readBsp(b, opts()).map.objs, g = readBsp(b, { ...opts(), guessDetail: true }).map.objs, D = (o: (typeof a)[0]) => o.t === 'brush' && o.faces[0].ext.includes('+surfaceparm detail'); let detail = 0, found = 0, wrong = 0; a.forEach((o, i) => { if (o.t !== 'brush') return; if (D(o)) { detail++; if (D(g[i])) found++; } else if (D(g[i]) && !o.faces.every(f => /^common/i.test(f.tex))) wrong++; }); console.log(n, { detail, found, wrong }); assert.equal(wrong, 0); assert.ok(found / detail > 0.6); }
+});
+test('what a compiled map draws comes back with its picture in the same place', needsGame, () => {
+  const b = readEntry(game.find('maps/m1l1.bsp')!), d = new DataView(b.buffer, b.byteOffset, b.byteLength), v = d.getInt32(4, true), at = (i: number) => { const k = i > 12 && v <= 18 ? i + 1 : i; return [d.getInt32(12 + k * 8, true), d.getInt32(16 + k * 8, true)]; }, [shaders] = at(0), [faces, len] = at(3), [verts] = at(4), [index] = at(5), [models] = at(13), size = (n: string) => { const t = as.tex(n); return [t.w, t.h] as [number, number]; };
+  const { objs } = readBsp(b, { size }).map, world = objs.find(o => o.t === 'ent')!.id, C = 128, grid = new Map<string, { f: Face; n: number[]; v: number[][] }[]>(), dot3 = (a: number[], c: number[]) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2], minus = (a: number[], c: number[]) => a.map((x, i) => x - c[i]), cross3 = (a: number[], c: number[]) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
+  for (const o of objs) if (o.t === 'brush' && o.ent === world) for (const p of solid(o).polys) { const [lo, hi] = [Math.min, Math.max].map((m, i) => [0, 1, 2].map(k => Math.floor((m(...p.v.map(q => q[k])) + (i ? 1 : -1)) / C))); for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const k = [x, y, z].join(), e = { f: o.faces[p.face], n: p.n, v: p.v }, l = grid.get(k); if (l) l.push(e); else grid.set(k, [e]); } }
+  let all = 0, moved = 0; for (let i = 0; i < Math.min(len / 108, d.getInt32(models + 28, true)); i++) {
+    const o = faces + i * 108, g = (k: number) => d.getInt32(o + k * 4, true), name = latin1(b.subarray(shaders + g(0) * 140, shaders + g(0) * 140 + 64)).replace(/\0[^]*$/, '').replace(/^textures\//i, ''); if (g(2) !== 1 || d.getInt32(shaders + g(0) * 140 + 64, true) & 0x84 || /^common\//i.test(name)) continue; const W = size(name);
+    for (let t = 0; t < g(6); t += 3) { const T = [0, 1, 2].map(k => { const q = verts + (g(3) + d.getInt32(index + (g(5) + t + k) * 4, true)) * 44; return Array.from({ length: 10 }, (_, j) => d.getFloat32(q + j * 4, true)); }), mid = Array.from({ length: 5 }, (_, k) => (T[0][k] + T[1][k] + T[2][k]) / 3), p = mid.slice(0, 3), c = cross3(minus(T[1], T[0]), minus(T[2], T[0])), a = Math.hypot(...c); if (a < 1) continue; const s = dot3(c, T[0].slice(7)) < 0 ? -a : a, n = c.map(x => x / s); all += a;
+      const on = (grid.get(p.map(x => Math.floor(x / C)).join()) || []).filter(e => dot3(e.n, n) > 0.99 && Math.abs(dot3(e.n, minus(p, e.v[0]))) < 0.6 && e.f.tex.toLowerCase() === name.toLowerCase() && e.v.every((q, k) => { const w = minus(e.v[(k + 1) % e.v.length], q); return dot3(cross3(w, minus(p, q)), e.n) > -0.3 * Math.hypot(...w); }));
+      if (on.length && !on.some(e => texel(e.f, e.n as never)(p as never).every((x, k) => { const q = x / W[k] - mid[3 + k]; return Math.abs(q - Math.round(q)) * W[k] < 2; }))) moved += a; }
+  } assert.ok(all > 1e6 && moved / all < 0.0005, `${moved / all}`);
 });

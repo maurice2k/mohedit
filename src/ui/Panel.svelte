@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { texturesOf } from '../core/space.ts';
   import type { Editor } from './editor.ts';
   import { ui, kb } from './state.svelte.ts';
   import { broken } from '../core/space.ts';
@@ -32,6 +33,8 @@
   const DOES: [string, string][] = [['func_rotatingdoor', 'Door that turns'], ['func_door', 'Door that slides'], ['func_window', 'Window that breaks']]; let other = $state(false);
   const does = (v: string) => { other = v === '?'; if (other) return; if (!v) return ed.toWorld(); if (s.ent) ed.setKey(s.ent.id, 'classname', v); else ed.makeEntity(v); };
   const pic = (c: HTMLCanvasElement, n: string) => { ed.as.thumb(n, c); };
+  /** The textures of what is selected, the most used first and those nobody sees last. */
+  const wears = $derived.by((): [string, number][] => { void ui.rev; const d = ed.doc, m = new Map<string, number>(), names = d.sel.faces.length ? d.sel.faces.flatMap(f => { const o = d.objs.get(f.id); return o?.t === 'brush' && o.faces[f.face] ? [o.faces[f.face].tex] : []; }) : d.selected().slice(0, 2000).flatMap(o => texturesOf(o)); for (const t of names) m.set(t, (m.get(t) || 0) + 1); const plain = (t: string) => +/^common\//i.test(t); return [...m].sort((a, b) => plain(a[0]) - plain(b[0]) || b[1] - a[1]); });
   const ICON: Record<Form, string> = { box: 'M6 11 16 6 26 11V22L16 27 6 22ZM6 11 16 16 26 11M16 16V27', free: 'M5 8H18V15H27V26H5Z', ramp: 'M4 25H28V8ZM4 25', round: 'M7 9A9 3.5 0 0 0 25 9 9 3.5 0 0 0 7 9V23A9 3.5 0 0 0 25 23V9', cone: 'M16 5 7 23A9 3.5 0 0 0 25 23Z', pyramid: 'M16 5 5 22 16 27 27 22ZM16 5V27', arch: 'M4 26V7H28V26H24A8 9 0 0 0 8 26Z' };
   void touched; void solid;
   const PIC = { copy: 'M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3', carve: 'M2.5 2.5h11v11h-11zM8 13.5V8h5.5', gone: 'M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9' };
@@ -49,10 +52,12 @@
     <div class="acts">{#if s.inner}<button onclick={() => ed.select(ed.members(s.group!.id))}>Whole group</button>{/if}<button id="ungroup" onclick={() => ed.ungroup()}>Ungroup</button></div>
   {:else if s.sel.length > 1}<div class="acts"><button id="group" class="main" onclick={() => ed.group()}>Group these</button></div>{/if}
 {/snippet}
-{#snippet tex()}
+{#snippet worn()}{#if wears.length}<div class="worn">{#each wears.slice(0, 12) as [t, n] (t)}<button data-worn={t} title={`${t}\nClick to paint with it`} aria-pressed={ui.tex === t} onclick={() => { ui.tex = t; }}><canvas width="64" height="64" use:pic={t}></canvas><span><b>{t.replace(/^.*\//, '')}</b><small>{t.replace(/\/[^/]*$/, '')}{n > 1 ? `, ${n} sides` : ''}</small></span></button>{/each}{#if wears.length > 12}<p>and {wears.length - 12} more</p>{/if}</div>{/if}{/snippet}
+{#snippet tex(list = true)}
   {@const fine = (void ui.rev, ed.sharpness())}
 <section>
   <h3>Texture <span class="mut">on the {on}</span></h3>
+  {#if list}{@render worn()}{/if}
   <div class="ln"><span class="lb">Repeat</span><input aria-label="Repeat across" inputmode="decimal" value={ui.repeat[0]} onchange={e => { const v = Number(e.currentTarget.value); if (v > 0) ui.repeat[0] = v; }} />×<input aria-label="Repeat down" inputmode="decimal" value={ui.repeat[1]} onchange={e => { const v = Number(e.currentTarget.value); if (v > 0) ui.repeat[1] = v; }} /></div>
   <div class="ln"><span class="lb">Align</span><button id="fit" title={`Stretches the picture over the ${on}`} onclick={() => ed.fitFace()}>Fit</button><button id="align" title="Same size everywhere, running on from part to part" onclick={() => ed.alignFaces()}>Line up</button><button id="retex" title="Normal size and position again" onclick={() => ed.resetTexture()}>Reset</button></div>
   {#if fine !== null}<div class="ln" title="More light points on these faces. Compiling takes longer."><label class="lb" for="sharp">Shadows</label><select id="sharp" aria-label="Shadow edges" value={String(fine)} onchange={e => ed.sharpen(Number(e.currentTarget.value))}><option value="0">Normal</option><option value="8">Sharp</option><option value="4">Very sharp</option>{#if ![0, 4, 8].includes(fine)}<option value={String(fine)}>Every {fine} units</option>{/if}</select></div>{/if}
@@ -90,11 +95,11 @@
   {#if ui.fog?.from}<p>This fog comes from {ui.fog.from}. Your own compiled map does not run that script.</p><div class="acts"><button id="keepfog" onclick={() => ed.setFog(ui.fog!.d, ui.fog!.c)}>Keep this fog in the map</button></div>{:else if !ui.fog}<p>0 means no fog. Shows in Live and Compiled light.</p>{/if}</section>
 {:else if thing}<Thing {ed} ent={thing} group={s.group ? grp : undefined} /><Shape {ed} />
 {:else if face && s.face}
-  <section><h2>{s.faces > 1 ? `${s.faces} faces` : 'Face'}</h2><p>{face.tex}</p>
+  <section><h2>{s.faces > 1 ? `${s.faces} faces` : 'Face'}</h2>{@render worn()}
   <Num label="Move sideways" value={face.shift[0]} step={ui.grid} set={v => ed.editFace(f => ({ ...f, shift: [v, f.shift[1]] }))} /><Num label="Move up" value={face.shift[1]} step={ui.grid} set={v => ed.editFace(f => ({ ...f, shift: [f.shift[0], v] }))} />
   <Num label="Turn" value={face.rot} step={15} set={v => ed.editFace(f => ({ ...f, rot: ((v % 360) + 360) % 360 }))} /><Num label="Width scale" value={face.scale[0]} step={0.125} min={-64} max={64} set={v => v && ed.editFace(f => ({ ...f, scale: [v, f.scale[1]] }))} /><Num label="Height scale" value={face.scale[1]} step={0.125} min={-64} max={64} set={v => v && ed.editFace(f => ({ ...f, scale: [f.scale[0], v] }))} />
-  <div class="acts"><button onclick={() => { ui.tex = face!.tex; }}>Use this texture</button></div></section>
-  {@render tex()}
+  </section>
+  {@render tex(false)}
 {:else if s.gap}
   {@const { w, g } = s.gap}
   {@const change = (fn: (g: Gap) => Gap) => ed.editGap(w.id, g.i, fn)}
@@ -118,7 +123,7 @@
   <div class="acts"><button onclick={() => addOpening('door')}>Add door</button><button onclick={() => addOpening('window')}>Add window</button>{#if s.part.k[0] === 'i'}<button onclick={() => ed.remove()}>Delete</button>{/if}<button onclick={() => ed.select([b!.id])}>Whole building</button></div></section>
 {:else if b}
   {@const d = b.data}
-  <section><div class="head"><h2>Building</h2>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>{@render grp()}<p>{d.pts.length} outer walls, {B.brushesOf(d).length} blocks. Drag the roof or a floor to move it.</p></section>
+  <section><div class="head"><h2>Building</h2>{@render tool('copy', 'Duplicate', PIC.copy, () => ed.duplicate())}{@render tool('gone', 'Delete', PIC.gone, () => ed.remove())}</div>{@render grp()}<p>{d.pts.length} outer walls, {B.brushesOf(d).length} blocks. Drag the roof or a floor to move it.</p></section><section><h3>Textures</h3>{@render worn()}</section>
   <section>  <Num label="Floors" value={d.st} min={1} max={8} set={v => set('Floors', x => { x.st = Math.round(v); })} /><Num label="Room height" value={d.h} step={8} min={96} max={256} set={v => set('Room height', x => { x.h = v; })} /><Num label="Wall thickness" value={d.t} step={4} min={8} max={48} set={v => set('Wall thickness', x => { if (B.outlineOk(x.pts, v)) x.t = v; })} /><Num label="Base height" value={d.z} step={ui.grid} set={v => set('Base height', x => { x.z = v; })} />
   </section><section><h3>Roof</h3><div class="seg">{#each [['flat', 'Flat'], ['gable', 'Gable'], ['hip', 'Hip']] as [k, n]}<button aria-pressed={d.roof === k} disabled={!B.roofOk(d, k)} onclick={() => set('Roof', x => { x.roof = k as 'flat'; })}>{n}</button>{/each}</div>
   {#if d.roof !== 'flat'}<div style="margin-top:8px"><Num label="Roof height" value={d.rh} step={16} min={32} max={512} set={v => set('Roof height', x => { x.rh = v; })} /></div>{/if}{#if !B.roofOk(d, 'hip')}<p>Sloped roofs need a shape without inward corners.</p>{/if}
@@ -139,4 +144,4 @@
   {#if s.sel.some(o => o.t === 'brush' || o.t === 'patch')}<section><h3>What it does</h3>{#if !ui.edit}{@const now = s.ent ? get(s.ent, 'classname') || '' : ''}<select id="does" aria-label="What it does" value={other ? '?' : now} onchange={e => does(e.currentTarget.value)}><option value="">Nothing special</option>{#each DOES.filter(d => groups.includes(d[0]) || d[0] === now) as [v, n] (v)}<option value={v}>{n}</option>{/each}{#if now && !DOES.some(d => d[0] === now)}<option value={now}>{now}</option>{/if}<option value="?">Something else…</option></select><p class="then">{now ? `Name in the game: ${now}` : 'A plain part of the map.'}</p>{:else}<p>In an object, blocks have no task of their own.</p>{/if}{#if other && !ui.edit}<form class="mk" onsubmit={e => { e.preventDefault(); does(cls.trim()); }}><input id="mkent" list="brushclasses" placeholder="func_rotatingdoor" bind:value={cls} /><button disabled={!cls.trim()}>Use</button></form><datalist id="brushclasses">{#each groups as g}<option value={g}></option>{/each}</datalist>{/if}</section>{/if}
 {/if}
 {#if s.sel.length && ui.tool !== 'block'}<More {ed} />{/if}{/if}
-<style>.head{display:flex;gap:4px;align-items:flex-start;margin-bottom:4px}.head>:first-child{flex:1}.head h2{margin:0}.shapes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px}.shapes button{display:grid;justify-items:center;height:auto;padding:4px 2px}.shapes svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.leafs{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.leafs button{padding:2px;height:auto;line-height:0}.leafs button[aria-pressed=true]{outline:2px solid var(--key);outline-offset:0}.leafs canvas{width:28px;height:56px}.gname{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}.link{margin:0 4px 4px 0}.mk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}.seg button{flex:1}.then{margin-top:4px}#does{width:100%}</style>
+<style>.worn{display:grid;gap:4px;margin-bottom:8px}.worn button{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;align-items:center;height:auto;padding:3px;text-align:left}.worn canvas{width:44px;height:44px;border-radius:2px;background:#8d8a80}.worn span{display:grid;line-height:1.3}.worn b,.worn small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.worn b{font-weight:600}.worn small{color:inherit;opacity:.75}.head{display:flex;gap:4px;align-items:flex-start;margin-bottom:4px}.head>:first-child{flex:1}.head h2{margin:0}.shapes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px}.shapes button{display:grid;justify-items:center;height:auto;padding:4px 2px}.shapes svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}.leafs{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.leafs button{padding:2px;height:auto;line-height:0}.leafs button[aria-pressed=true]{outline:2px solid var(--key);outline-offset:0}.leafs canvas{width:28px;height:56px}.gname{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}.link{margin:0 4px 4px 0}.mk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}.seg button{flex:1}.then{margin-top:4px}#does{width:100%}</style>

@@ -36,10 +36,11 @@ export function readBsp(buf: Uint8Array, opt: BspOptions): BspResult {
   const density = (q: number, v: V3[], n: V3): number | null => { if (i32(q + 28) < 0) return null; const a = n.map(Math.abs), z = a[2] >= a[0] && a[2] >= a[1] ? 2 : a[0] >= a[1] ? 0 : 1, e = [0, 1, 2].filter(k => k !== z).map(k => Math.max(...v.map(p => p[k])) - Math.min(...v.map(p => p[k]))), c = [i32(q + 40) - 1, i32(q + 44) - 1], fits = (d: number, x: number, k: number) => Math.min(127, Math.max(1, Math.ceil(x / d - 0.01))) === k; for (const d of [64, 32, 16, 8, 4, 2, 1]) if ((fits(d, e[0], c[0]) && fits(d, e[1], c[1])) || (fits(d, e[0], c[1]) && fits(d, e[1], c[0]))) return d < 16 ? d : null; return null; };
   const model = (mi: number, ent: Entity, origin: V3) => {
     const o = Lmo.o + mi * REC.models, fs = i32(o + 24), ns = i32(o + 28), fb = i32(o + 32), nb = i32(o + 36);
-    const flat = new Map<string, { sh: number; v: { p: V3; uv: V2 }[]; n: V3; c: V3; d: number | null }[]>(), key = (n: V3, dd: number) => `${Math.round(n[0] * 50)},${Math.round(n[1] * 50)},${Math.round(n[2] * 50)},${Math.round(dd / 2)}`;
+    /* What is drawn, by where it is. */ interface Drawn { sh: number; v: { p: V3; uv: V2 }[]; n: V3; c: V3; d: number | null; edge: V3[] | null }
+    const flat = new Map<string, Drawn[]>(), CELL = 256, reach = (l: V3[]) => { const r: string[] = [], b = boxOf(l), [a, z] = [b.min, b.max].map((v, i) => v.map(x => Math.floor((x + (i ? 1 : -1)) / CELL))); for (let x = a[0]; x <= z[0]; x++) for (let y = a[1]; y <= z[1]; y++) for (let k = a[2]; k <= z[2]; k++) r.push(`${x},${y},${k}`); return r; };
     for (let s = fs; s < fs + ns && s < Lsu.n; s++) {
       const q = Lsu.o + s * REC.surfaces, sh = i32(q), type = i32(q + 8), fv = i32(q + 12), nv = i32(q + 16);
-      if (type === 1) { const v = Array.from({ length: nv }, (_, i) => vert(fv + i)), n = v3(Lve.o + fv * REC.verts + 28); if (nv < 3) continue; const c: V3 = [0, 0, 0]; for (const x of v) for (let i = 0; i < 3; i++) c[i] += x.p[i] / nv; const nn = planeNormal(v.map(x => x.p), n), dd = dot(nn, c); const fine = density(q, v.map(x => x.p), nn); for (const e of [-1, 1]) { const k = key(nn, dd + e * 0.5), l = flat.get(k), r = { sh, v, n: nn, c, d: fine }; if (!l) flat.set(k, [r]); else if (l[l.length - 1].v !== v) l.push(r); } }
+      if (type === 1) { const v = Array.from({ length: nv }, (_, i) => vert(fv + i)), n = v3(Lve.o + fv * REC.verts + 28); if (nv < 3) continue; const c: V3 = [0, 0, 0]; for (const x of v) for (let i = 0; i < 3; i++) c[i] += x.p[i] / nv; const nn = planeNormal(v.map(x => x.p), n), r: Drawn = { sh, v, n: nn, c, d: density(q, v.map(x => x.p), nn), edge: null }; for (const k of reach(v.map(x => x.p))) { const l = flat.get(k); if (l) l.push(r); else flat.set(k, [r]); } }
       else if (type === 2) { const w = i32(q + 96), h = i32(q + 100), S = shaders[sh] || none; if (w * h !== nv || w < 3 || h < 3) continue; const pts = []; for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) { const x = vert(fv + j * w + i); pts.push({ p: add(x.p, origin), uv: x.uv }); } objs.push({ t: 'patch', id: id++, ord: ord++, ent: ent.id, tex: S.name, w, h, c: S.contents, f: S.flags, v: 0, ext: '', pts }); stats.patches++; }
     }
     const lo = emptyBox();
@@ -50,9 +51,10 @@ export function readBsp(buf: Uint8Array, opt: BspOptions): BspResult {
       const faces = s.polys.map(p => { const S = shaders[sides[p.face].sh] || none, f = faceFrom(p.v.map(v => add(v, origin)), S.name, { c: det ? S.contents | DETAIL : S.contents, f: S.flags, ext: det ? '+surfaceparm detail' : '' }); stats.faces++; const a = align(p, sides[p.face].sh, S.name); if (a) { Object.assign(f, a.fit); if (a.d) f.ext = withDensity(f.ext, a.d); stats.aligned++; } return f; });
       objs.push({ t: 'brush', id: id++, ord: ord++, ent: ent.id, faces }); stats.brushes++;
     }
+    /** The picture of a side lies as on the surface that covers most of it. The compiler cuts off what is hidden and joins what fits, so neither has the outline of the other. */
     function align(p: Poly, sh: number, name: string) {
-      const dd = dot(p.n, p.v[0]), l = [...(flat.get(key(p.n, dd + 0.5)) || []), ...(flat.get(key(p.n, dd - 0.5)) || [])]; let best = null, score = 0; const c = p.v.reduce<V3>((s, v) => [s[0] + v[0] / p.v.length, s[1] + v[1] / p.v.length, s[2] + v[2] / p.v.length], [0, 0, 0]);
-      for (const r of l) { if ((shaders[r.sh] || none).name !== name || Math.abs(dot(p.n, r.c) - dd) > 0.6 || dot(p.n, r.n) < 0.995) continue; const k = within(r.c, p.v, p.n) ? 3 : within(c, hull(r.v.map(x => x.p), p.n), p.n) ? 2 : 0, e = k && (r.sh === sh ? k + 0.5 : k); if (e > score) { score = e; best = r; } }
+      const dd = dot(p.n, p.v[0]), near = new Set<Drawn>(); let best: Drawn | null = null, most = 0.5; for (const k of reach(p.v)) for (const r of flat.get(k) || []) near.add(r);
+      for (const r of near) { if ((shaders[r.sh] || none).name !== name || dot(p.n, r.n) < 0.995 || r.v.every(x => Math.abs(dot(p.n, x.p) - dd) > 0.6)) continue; const a = covered(p, r.edge ||= hull(r.v.map(x => x.p), r.n)) * (r.sh === sh ? 1.001 : 1); if (a > most) { most = a; best = r; } }
       if (!best) return null; const V = best.v, W = opt.size(name); let a = 0, tri: [number, number, number] | null = null;
       for (let j = 1; j < V.length; j++) for (let k = j + 1; k < V.length; k++) { const s = len(cross(sub(V[j].p, V[0].p), sub(V[k].p, V[0].p))); if (s > a) { a = s; tri = [0, j, k]; } }
       const fit = tri && fitTexture(p.n, tri.map(i => add(V[i].p, origin)), tri.map(i => [V[i].uv[0] * W[0], V[i].uv[1] * W[1]])); return fit && { fit, d: best.d };
@@ -87,6 +89,10 @@ function holes(node: (root: number, n: number) => number, alt: boolean) {
   return cut.map(([a, b]) => `( ${a ? 'nodraw ' : ''}) ( ${b ? 'nodraw ' : ''})`);
 }
 function planeNormal(p: V3[], like: V3): V3 { let b: V3 = [0, 0, 0]; for (let i = 1; i < p.length - 1; i++) { let c = cross(sub(p[i], p[0]), sub(p[i + 1], p[0])); if (dot(c, like) < 0) c = [-c[0], -c[1], -c[2]]; b = add(b, c); } const l = len(b); return l > 1e-6 ? [b[0] / l, b[1] / l, b[2] / l] : like; }
-function within(q: V3, v: V3[], n: V3) { for (let i = 0; i < v.length; i++) { const a = v[i], b = v[(i + 1) % v.length], e = sub(b, a); if (dot(cross(e, sub(q, a)), n) < -0.05 * len(e)) return false; } return v.length > 2; }
 /** Corner points around their centre: enough for the convex pieces the compiler writes. */
+/** How much of a side an outline in the same plane covers. */
+function covered(p: Poly, l: V3[]): number {
+  for (let i = 0; i < p.v.length && l.length > 2; i++) { const a = p.v[i], e = cross(p.n, sub(p.v[(i + 1) % p.v.length], a)), at = l.map(q => dot(e, sub(q, a))), r: V3[] = []; for (let k = 0; k < l.length; k++) { const m = (k + 1) % l.length; if (at[k] >= 0) r.push(l[k]); if ((at[k] >= 0) !== (at[m] >= 0)) { const t = at[k] / (at[k] - at[m]); r.push(add(l[k], sub(l[m], l[k]).map(x => x * t) as V3)); } } l = r; }
+  let s: V3 = [0, 0, 0]; for (let k = 2; k < l.length; k++) s = add(s, cross(sub(l[k - 1], l[0]), sub(l[k], l[0]))); return Math.abs(dot(s, p.n)) / 2;
+}
 function hull(p: V3[], n: V3) { const c = p.reduce<V3>((s, v) => [s[0] + v[0] / p.length, s[1] + v[1] / p.length, s[2] + v[2] / p.length], [0, 0, 0]), u = sub(p[0], c), l = len(u) || 1, U: V3 = [u[0] / l, u[1] / l, u[2] / l], W = cross(n, U), an = (q: V3) => Math.atan2(dot(sub(q, c), W), dot(sub(q, c), U)); return [...p].sort((a, b) => an(a) - an(b)); }

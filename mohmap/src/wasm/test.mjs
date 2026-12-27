@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const KNOWN = '645057f4eac3c21a9cbc349233ecbfc0ca3e1cca81c54334b8e64cdd0a484ca4';
+const KNOWN = '4615af3204716a0403cbd94d3e526d1dca127f31b1acfe38c76a817537359a31';
 const box = (x, y, z, X, Y, Z) => '{\n' + [[[x, y, z], [x, Y, z], [x, y, Z]], [[X, y, z], [X, y, Z], [X, Y, z]], [[x, y, z], [x, y, Z], [X, y, z]], [[x, Y, z], [X, Y, z], [x, Y, Z]], [[x, y, z], [X, y, z], [x, Y, z]], [[x, y, Z], [x, Y, Z], [X, y, Z]]]
   .map(p => p.map(v => `( ${v.join(' ')} )`).join(' ') + ' test/wall 0 0 0 1 1 0 0 0').join('\n') + '\n}\n';
 let room = '{\n"classname" "worldspawn"\n"ambientlight" "10 12 14"\n' + box(-528, -528, -16, 528, 528, 0) + box(-528, -528, 256, 528, 528, 272) + box(-528, -528, 0, -512, 528, 256) + box(512, -528, 0, 528, 528, 256) + box(-512, -528, 0, 512, -512, 256) + box(-512, 512, 0, 512, 528, 256) + box(-8, -512, 0, 8, 300, 256);

@@ -36,6 +36,8 @@ Every step takes `--use-legacy-ea-logic` (or with one dash). Give it to all thre
 | Needless corners | removed from all surfaces first; a surface keeps at least three | only on the first 16, as EA's program does with 16 threads |
 | Unused light map coordinates | 0 | numbers left over from the work on edges |
 | Bounced light | shared out by what a patch gives; no more leaves it than it has, nothing gets more than what it sees could give | shared out by what a patch gets: some give nothing, some many times too much, and large numbers wrap round at 65536 |
+| Bounced light on a wall of many pieces | the pieces share their light, so the wall looks like one | each piece on its own: a piece whose first three corners are in line, as beside windows, gets none and stays a dark stripe |
+| Sky with `-extra` and `-final` | the four places in a light point share the directions: a quarter of the rays | each place looks in all directions |
 | Bounced light of terrain | patches lie on the ground | patches lie at a wrong height |
 | Glowing faces | shine in all directions | often dark when they point down, west or south |
 | Light points at the edge | pushed back onto the face along its plain outline | tiny kinks from rounding the corners can push them through the wall, which leaves dark stripes |

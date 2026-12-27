@@ -89,10 +89,14 @@ static void SurfaceFacets( const dsurface_t *s, test_t *t ) {
 		if ( Facet( t->f + t->n, v + x[0], v + x[1], v + x[2], NULL ) ) t->n++; }
 }
 /* A point may be 0.1 outside of every edge, which is far away from a sharp corner. */
+static void FacetSpan( const facet_t *f, float out[6] ) {
+	int j, k; for ( k = 0 ; k < 3 ; k++ ) { out[k] = 1e30; out[k+3] = -1e30; }
+	for ( j = 0 ; j < f->n ; j++ ) { const float *a = f->edge[( j + f->n - 1 ) % f->n], *b = f->edge[j]; double c = DotProduct( a, b ), h = ( 1 + c ) / 2, far = 0.15 + 0.11 / sqrt( h > 1e-8 ? h : 1e-8 );
+		for ( k = 0 ; k < 3 ; k++ ) { if ( f->p[j][k] - far < out[k] ) out[k] = f->p[j][k] - far; if ( f->p[j][k] + far > out[k+3] ) out[k+3] = f->p[j][k] + far; } }
+}
 static void Box( test_t *t ) {
-	int i, j, k; for ( k = 0 ; k < 3 ; k++ ) { t->mins[k] = 1e30; t->maxs[k] = -1e30; }
-	for ( i = 0 ; i < t->n ; i++ ) { const facet_t *f = &t->f[i]; for ( j = 0 ; j < f->n ; j++ ) { const float *a = f->edge[( j + f->n - 1 ) % f->n], *b = f->edge[j]; double c = DotProduct( a, b ), h = ( 1 + c ) / 2, out = 0.15 + 0.11 / sqrt( h > 1e-8 ? h : 1e-8 );
-		for ( k = 0 ; k < 3 ; k++ ) { if ( f->p[j][k] - out < t->mins[k] ) t->mins[k] = f->p[j][k] - out; if ( f->p[j][k] + out > t->maxs[k] ) t->maxs[k] = f->p[j][k] + out; } } }
+	int i, k; for ( k = 0 ; k < 3 ; k++ ) { t->mins[k] = 1e30; t->maxs[k] = -1e30; }
+	for ( i = 0 ; i < t->n ; i++ ) { float q[6]; FacetSpan( &t->f[i], q ); for ( k = 0 ; k < 3 ; k++ ) { if ( q[k] < t->mins[k] ) t->mins[k] = q[k]; if ( q[k+3] > t->maxs[k] ) t->maxs[k] = q[k+3]; } }
 }
 int FacetWindings( int surface, winding_t ***out ) {
 	const test_t *t = &tests[surface]; int i; *out = malloc( ( t->n + 1 ) * sizeof( **out ) ); for ( i = 0 ; i < t->n ; i++ ) { winding_t *w = AllocWinding( t->f[i].n ); w->numpoints = t->f[i].n; memcpy( w->p, t->f[i].p, w->numpoints * sizeof( vec3_t ) ); (*out)[i] = w; } return t->n;
@@ -152,10 +156,10 @@ static float HitGround( const ground_t *g, const float *a, const float *b, float
 }
 
 /* ---- rays ---- */
-typedef struct { float a[3], b[3], inv[3]; float best, light; qboolean sky; int viewer, n, max; int *leafs; unsigned stamp, *done, *doneGround; } ray_t;
+typedef struct { float a[3], b[3], inv[3]; float best, light; qboolean sky; int viewer, n, max; int *leafs, *hits; unsigned stamp, *done, *doneGround; } ray_t;
 static __thread ray_t *mine;
 static ray_t *Ray( const vec3_t a, const vec3_t b ) {
-	ray_t *r = mine; int k; if ( !r ) { r = mine = calloc( 1, sizeof( *r ) ); r->max = numleafs * 4 + 64; r->leafs = malloc( r->max * sizeof( int ) ); r->done = calloc( numDrawSurfaces + 1, sizeof( unsigned ) ); r->doneGround = calloc( numTerraPatches + 1, sizeof( unsigned ) ); }
+	ray_t *r = mine; int k; if ( !r ) { r = mine = calloc( 1, sizeof( *r ) ); r->max = numleafs * 4 + 64; r->leafs = malloc( r->max * sizeof( int ) ); r->hits = malloc( ( numDrawSurfaces + 1 ) * sizeof( int ) ); r->done = calloc( numDrawSurfaces + 1, sizeof( unsigned ) ); r->doneGround = calloc( numTerraPatches + 1, sizeof( unsigned ) ); }
 	if ( !++r->stamp ) { memset( r->done, 0, numDrawSurfaces * sizeof( unsigned ) ); memset( r->doneGround, 0, numTerraPatches * sizeof( unsigned ) ); r->stamp = 1; }
 	VectorCopy( a, r->a ); VectorCopy( b, r->b ); for ( k = 0 ; k < 3 ; k++ ) { float d = b[k] - a[k]; r->inv[k] = 1.0f / ( fabsf( d ) < 1e-20f ? 1e-20f : d ); } r->best = r->light = 1; r->sky = qfalse; r->n = 0; return r;
 }
@@ -167,9 +171,68 @@ static inline void HitFacet( ray_t *r, const test_t *t, const facet_t *f ) {
 	if ( t->holes ) { float s, u; int w, h; if ( !t->alpha ) return; s = DotProduct( p, f->st[0] ); u = DotProduct( p, f->st[1] ); s = s - floor( s ); u = u - floor( u ); w = s * t->width; h = u * t->height; if ( w >= t->width ) w = t->width - 1; if ( h >= t->height ) h = t->height - 1; r->light = r->light * ( 255 - t->alpha[h * t->width + w] ) / 255; return; }
 	r->best = x; r->sky = t->sky;
 }
-static inline void HitLeaf( ray_t *r, int leaf ) {
+/* A leaf can hold thousands of surfaces. A tree of boxes finds those whose own box the ray meets; they are then tried in the order
+ * of the leaf's list, so the result is the same to the last bit as without the tree. */
+typedef struct { float mins[3], maxs[3]; int from, count, right; } box_t;	/* count 0: two parts, the next one and `right` */
+typedef struct { box_t *box; int *list, numBoxes; } boxes_t; static boxes_t *leafBoxes;
+static __thread int sortAxis;
+static float Middle( int i ) { const test_t *t = &tests[dleafsurfaces[i]]; return t->mins[sortAxis] + t->maxs[sortAxis]; }
+static int ByMiddle( const void *a, const void *b ) { int i = *(const int *)a, j = *(const int *)b; float x = Middle( i ), y = Middle( j ); return x < y ? -1 : x > y ? 1 : i - j; }
+static int MakeBoxes( boxes_t *o, int from, int count ) {
+	int at = o->numBoxes++, i, k; box_t *q = &o->box[at]; float lo[3] = { 1e30, 1e30, 1e30 }, hi[3] = { -1e30, -1e30, -1e30 }; for ( k = 0 ; k < 3 ; k++ ) { q->mins[k] = 1e30; q->maxs[k] = -1e30; }
+	for ( i = from ; i < from + count ; i++ ) { const test_t *t = &tests[dleafsurfaces[o->list[i]]]; for ( k = 0 ; k < 3 ; k++ ) { float m = t->mins[k] + t->maxs[k]; if ( t->mins[k] < q->mins[k] ) q->mins[k] = t->mins[k]; if ( t->maxs[k] > q->maxs[k] ) q->maxs[k] = t->maxs[k]; if ( m < lo[k] ) lo[k] = m; if ( m > hi[k] ) hi[k] = m; } }
+	q->from = from; q->count = count; if ( count <= 4 ) return at; for ( sortAxis = 0, k = 1 ; k < 3 ; k++ ) if ( hi[k] - lo[k] > hi[sortAxis] - lo[sortAxis] ) sortAxis = k;
+	qsort( o->list + from, count, sizeof( int ), ByMiddle ); q->count = 0; MakeBoxes( o, from, count / 2 ); k = MakeBoxes( o, from + count / 2, count - count / 2 ); o->box[at].right = k; return at;
+}
+static void MakeLeafBoxes( int leaf ) {
+	const dleaf_t *l = &dleafs[leaf]; boxes_t *o = &leafBoxes[leaf]; int i, n = 0; if ( l->cluster == -1 || l->numLeafSurfaces < 8 ) return; o->list = malloc( l->numLeafSurfaces * sizeof( int ) );
+	for ( i = 0 ; i < l->numLeafSurfaces ; i++ ) if ( tests[dleafsurfaces[l->firstLeafSurface + i]].n ) o->list[n++] = l->firstLeafSurface + i; o->box = malloc( ( 2 * n + 1 ) * sizeof( box_t ) ); if ( n ) MakeBoxes( o, 0, n );
+}
+static inline qboolean MeetsBox( const ray_t *r, const float *mins, const float *maxs ) {
+	float t0 = 0, t1 = 1; int k; for ( k = 0 ; k < 3 ; k++ ) { float u = ( mins[k] - r->a[k] ) * r->inv[k], v = ( maxs[k] - r->a[k] ) * r->inv[k]; if ( u > v ) { float x = u; u = v; v = x; } if ( u > t0 ) t0 = u; if ( v < t1 ) t1 = v; } return !( t0 > t1 * 1.00001f + 1e-5f );
+}
+static int ByNumber( const void *a, const void *b ) { return *(const int *)a - *(const int *)b; }
+static void HitBoxes( ray_t *r, const boxes_t *o ) {
+	int stack[64], sp = 0, at = 0, n = 0, i, k; if ( !o->numBoxes ) return;
+	while ( 1 ) { const box_t *q = &o->box[at];
+		if ( MeetsBox( r, q->mins, q->maxs ) ) { if ( !q->count ) { stack[sp++] = q->right; at++; continue; }
+			for ( i = q->from ; i < q->from + q->count ; i++ ) { int num = o->list[i], s = dleafsurfaces[num]; if ( r->done[s] == r->stamp ) continue; if ( MeetsBox( r, tests[s].mins, tests[s].maxs ) ) r->hits[n++] = num; } }
+		if ( !sp ) break; at = stack[--sp]; }
+	if ( n > 16 ) qsort( r->hits, n, sizeof( int ), ByNumber ); else for ( i = 1 ; i < n ; i++ ) { int x = r->hits[i]; for ( k = i ; k > 0 && r->hits[k-1] > x ; k-- ) r->hits[k] = r->hits[k-1]; r->hits[k] = x; }
+	for ( i = 0 ; i < n ; i++ ) { int s = dleafsurfaces[r->hits[i]]; const test_t *t = &tests[s]; if ( r->done[s] == r->stamp ) continue; r->done[s] = r->stamp; for ( k = 0 ; k < t->n ; k++ ) HitFacet( r, t, &t->f[k] ); }
+}
+/* Not with the legacy rules: the nearer parts first, nothing behind what was hit already, and curves have a tree of their facets.
+ * any: the first hit is enough. What is hit is the same; only the holes behind the sky no longer count. */
+typedef struct { box_t *box; int *list; } facets_t; static facets_t *facetBoxes;
+static __thread float (*spans)[6];
+static int ByFacet( const void *a, const void *b ) { const float *x = spans[*(const int *)a], *y = spans[*(const int *)b]; float u = x[sortAxis] + x[sortAxis+3], v = y[sortAxis] + y[sortAxis+3]; return u < v ? -1 : u > v ? 1 : *(const int *)a - *(const int *)b; }
+static int FacetTree( facets_t *o, int *num, int from, int count ) {
+	int at = (*num)++, i, k; box_t *q = &o->box[at]; float lo[3] = { 1e30, 1e30, 1e30 }, hi[3] = { -1e30, -1e30, -1e30 }; for ( k = 0 ; k < 3 ; k++ ) { q->mins[k] = 1e30; q->maxs[k] = -1e30; }
+	for ( i = from ; i < from + count ; i++ ) { const float *t = spans[o->list[i]]; for ( k = 0 ; k < 3 ; k++ ) { float m = t[k] + t[k+3]; if ( t[k] < q->mins[k] ) q->mins[k] = t[k]; if ( t[k+3] > q->maxs[k] ) q->maxs[k] = t[k+3]; if ( m < lo[k] ) lo[k] = m; if ( m > hi[k] ) hi[k] = m; } }
+	q->from = from; q->count = count; if ( count <= 4 ) return at; for ( sortAxis = 0, k = 1 ; k < 3 ; k++ ) if ( hi[k] - lo[k] > hi[sortAxis] - lo[sortAxis] ) sortAxis = k;
+	qsort( o->list + from, count, sizeof( int ), ByFacet ); q->count = 0; FacetTree( o, num, from, count / 2 ); k = FacetTree( o, num, from + count / 2, count - count / 2 ); o->box[at].right = k; return at;
+}
+static void MakeFacetBoxes( int num ) {
+	const test_t *t = &tests[num]; facets_t *o = &facetBoxes[num]; int i, n = 0; if ( t->n <= 8 ) return; spans = malloc( t->n * sizeof( *spans ) ); o->list = malloc( t->n * sizeof( int ) ); o->box = malloc( 2 * t->n * sizeof( box_t ) );
+	for ( i = 0 ; i < t->n ; i++ ) { o->list[i] = i; FacetSpan( &t->f[i], spans[i] ); } FacetTree( o, &n, 0, t->n ); free( spans );
+}
+static inline float Enters( const ray_t *r, const box_t *q ) {	/* where the ray comes into the box, or 2 */
+	float t0 = 0, t1 = r->best; int k; for ( k = 0 ; k < 3 ; k++ ) { float u = ( q->mins[k] - r->a[k] ) * r->inv[k], v = ( q->maxs[k] - r->a[k] ) * r->inv[k]; if ( u > v ) { float x = u; u = v; v = x; } if ( u > t0 ) t0 = u; if ( v < t1 ) t1 = v; } return t0 > t1 * 1.00001f + 1e-5f ? 2 : t0;
+}
+#define WALK( boxes, EACH ) { int st[64], sn = 0, node = 0; if ( Enters( r, &(boxes)[0] ) <= 1 ) while ( 1 ) { const box_t *q = &(boxes)[node]; \
+	if ( q->count ) { int j; for ( j = q->from ; j < q->from + q->count ; j++ ) { EACH } } \
+	else { float x = Enters( r, q + 1 ), y = Enters( r, &(boxes)[q->right] ); if ( x <= 1 && y <= 1 ) { if ( x <= y ) { st[sn++] = q->right; node++; } else { st[sn++] = node + 1; node = q->right; } continue; } if ( x <= 1 ) { node++; continue; } if ( y <= 1 ) { node = q->right; continue; } } \
+	do { if ( !sn ) { node = -1; break; } node = st[--sn]; } while ( Enters( r, &(boxes)[node] ) > 1 ); if ( node < 0 ) break; } }
+static void HitSurface( ray_t *r, int s, qboolean any ) {
+	const test_t *t = &tests[s]; int k; if ( r->done[s] == r->stamp ) return; r->done[s] = r->stamp;
+	if ( facetBoxes[s].box ) { const facets_t *o = &facetBoxes[s]; WALK( o->box, HitFacet( r, t, &t->f[o->list[j]] ); if ( any && r->best < 1 ) return; ) return; }
+	if ( MeetsBox( r, t->mins, t->maxs ) ) for ( k = 0 ; k < t->n ; k++ ) HitFacet( r, t, &t->f[k] );
+}
+static void HitNear( ray_t *r, const boxes_t *o, qboolean any ) { if ( o->numBoxes ) WALK( o->box, HitSurface( r, dleafsurfaces[o->list[j]], any ); if ( any && r->best < 1 ) return; ) }
+static inline void HitLeaf( ray_t *r, int leaf, qboolean any ) {
 	const dleaf_t *l = &dleafs[leaf]; int i, k;
 	if ( !noPatchShadows ) for ( i = 0 ; i < l->numTerraPatches ; i++ ) { int p = dterraindexes[l->firstTerraPatch + i]; if ( r->doneGround[p] == r->stamp ) continue; r->doneGround[p] = r->stamp; { float was = r->best; r->best = HitGround( &grounds[p], r->a, r->b, was ); if ( fullSky && r->best < was ) r->sky = qfalse; } }
+	if ( leafBoxes[leaf].list ) { if ( legacy ) HitBoxes( r, &leafBoxes[leaf] ); else HitNear( r, &leafBoxes[leaf], any ); return; }
 	for ( i = 0 ; i < l->numLeafSurfaces ; i++ ) { int s = dleafsurfaces[l->firstLeafSurface + i]; const test_t *t; float t0 = 0, t1 = 1; if ( r->done[s] == r->stamp ) continue; r->done[s] = r->stamp; t = &tests[s]; if ( !t->n ) continue;
 		for ( k = 0 ; k < 3 ; k++ ) { float u = ( t->mins[k] - r->a[k] ) * r->inv[k], v = ( t->maxs[k] - r->a[k] ) * r->inv[k]; if ( u > v ) { float x = u; u = v; v = x; } if ( u > t0 ) t0 = u; if ( v < t1 ) t1 = v; } if ( t0 > t1 * 1.00001f + 1e-5f ) continue;
 		for ( k = 0 ; k < t->n ; k++ ) HitFacet( r, t, &t->f[k] ); }
@@ -189,12 +252,12 @@ qboolean Clear( const vec3_t from, const vec3_t to, int leaf, int leafTo, float 
 	ray_t *r; int i, c;
 	if ( light ) *light = 1; if ( notrace ) return qtrue; if ( vis && dleafs[leaf].cluster >= 0 ) { if ( leafTo < 0 ) leafTo = LeafAt( to ); if ( !leafTo || !Sees( dleafs[leaf].cluster, dleafs[leafTo].cluster ) ) return qfalse; }
 	r = Ray( from, to ); if ( Walk_r( r, 0, from, to ) ) return qfalse; if ( !leaf ) leaf = LeafAt( from ); c = dleafs[leaf].cluster;
-	for ( i = 0 ; i < r->n ; i++ ) { if ( !Sees( c, dleafs[r->leafs[i]].cluster ) ) continue; HitLeaf( r, r->leafs[i] ); if ( r->best < 1 ) return qfalse; }
+	for ( i = 0 ; i < r->n ; i++ ) { if ( !Sees( c, dleafs[r->leafs[i]].cluster ) ) continue; HitLeaf( r, r->leafs[i], qtrue ); if ( r->best < 1 ) return qfalse; }
 	if ( light ) *light = r->light; return qtrue;
 }
 /* how far a ray gets through the facets, 0 to 1; solid leafs only end it */
 float HitFraction( const vec3_t from, const vec3_t to ) {
-	ray_t *r = Ray( from, to ); int i, c = dleafs[LeafAt( from )].cluster; Walk_r( r, 0, from, to ); for ( i = 0 ; i < r->n ; i++ ) { if ( !Sees( c, dleafs[r->leafs[i]].cluster ) ) continue; HitLeaf( r, r->leafs[i] ); if ( r->best < 1 ) break; } return r->best;
+	ray_t *r = Ray( from, to ); int i, c = dleafs[LeafAt( from )].cluster; Walk_r( r, 0, from, to ); for ( i = 0 ; i < r->n ; i++ ) { if ( !Sees( c, dleafs[r->leafs[i]].cluster ) ) continue; HitLeaf( r, r->leafs[i], qfalse ); if ( r->best < 1 ) break; } return r->best;
 }
 /* Solid leafs do not block, they only end the way. The last surface that made the ray shorter must be a sky; ground does not
  * change that. light: what holes on the way let through, or NULL */
@@ -202,9 +265,9 @@ qboolean SeesSky( const vec3_t from, const vec3_t dir, int leaf, float *light ) 
 	vec3_t to; ray_t *r; int i, c = dleafs[leaf].cluster; for ( i = 0 ; i < 3 ; i++ ) to[i] = from[i] + dir[i] * SKY_FAR; if ( light ) *light = 1; if ( notrace ) return qtrue;
 	r = Ray( from, to ); Walk_r( r, 0, from, to );
 	if ( fullSky ) {	/* everything on the way counts, in the order of the way; ground before the sky blocks */
-		for ( i = 0 ; i < r->n ; i++ ) { HitLeaf( r, r->leafs[i] ); if ( r->best < 1 && !r->sky ) return qfalse; }
+		for ( i = 0 ; i < r->n ; i++ ) { HitLeaf( r, r->leafs[i], qfalse ); if ( r->best < 1 && !r->sky ) return qfalse; }
 		if ( light ) *light = r->light; return r->sky; }
-	for ( i = 0 ; i < r->n ; i++ ) { if ( !Sees( c, dleafs[r->leafs[i]].cluster ) ) continue; HitLeaf( r, r->leafs[i] ); if ( r->best < 1 && !r->sky ) return qfalse; }
+	for ( i = 0 ; i < r->n ; i++ ) { if ( !Sees( c, dleafs[r->leafs[i]].cluster ) ) continue; HitLeaf( r, r->leafs[i], qfalse ); if ( r->best < 1 && !r->sky ) return qfalse; }
 	if ( light ) *light = r->light; return r->sky;
 }
 
@@ -231,6 +294,7 @@ void LoadWorld( const char *bsp ) {
 		if ( ( s->surfaceType == MST_PATCH ? noCurveShadows : noSurfShadows ) && !( si->surfaceFlags & SURF_SKY ) ) continue;
 		SurfaceFacets( s, t ); Box( t ); t->sky = !!( si->surfaceFlags & SURF_SKY ); t->holes = !!( si->surfaceFlags & SURF_ALPHASHADOW ); if ( t->holes ) t->alpha = AlphaOf( si, &t->width, &t->height );
 	}
+	leafBoxes = calloc( numleafs + 1, sizeof( *leafBoxes ) ); RunThreadsOnIndividual( numleafs, qfalse, MakeLeafBoxes ); facetBoxes = calloc( numDrawSurfaces + 1, sizeof( *facetBoxes ) ); if ( !legacy ) RunThreadsOnIndividual( numDrawSurfaces, qfalse, MakeFacetBoxes );
 	grounds = calloc( numTerraPatches + 1, sizeof( *grounds ) ); for ( i = 0 ; i < numTerraPatches ; i++ ) MakeGround( &dterrain[i], &grounds[i] );
 	detail = malloc( numbrushes + 1 ); for ( i = 0 ; i < numbrushes ; i++ ) { const dshader_t *s = &dshaders[dbrushes[i].shaderNum]; detail[i] = ( s->contentFlags & CONTENTS_DETAIL ) && !( s->contentFlags & ( CONTENTS_FENCE | CONTENTS_AREAPORTAL | CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP | CONTENTS_WEAPONCLIP | CONTENTS_VEHICLECLIP | CONTENTS_SHOOTONLY | CONTENTS_TRANSLUCENT | 0x40000000 ) ) && !( s->surfaceFlags & SURF_HINT ); }
 	/* a leaf with a sky face, or that sees one */

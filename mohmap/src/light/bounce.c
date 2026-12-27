@@ -73,7 +73,9 @@ static int Outline( int i, vec3_t *p, vec3_t *normals ) {
 }
 static void FacePatches( int i ) {
 	winding_t *w = AllocWinding( MAX_POINTS_ON_WINDING ); vec3_t a, b, plane; int at; w->numpoints = Outline( i, w->p, NULL );
-	if ( w->numpoints < 3 ) return; VectorSubtract( w->p[2], w->p[0], a ); VectorSubtract( w->p[1], w->p[0], b ); CrossProduct( a, b, plane ); if ( !VectorNormalize( plane, plane ) ) return;	/* three corners in line: no part in it */
+	/* EA's mistake: a face whose first three corners are in line takes no part. That is every other piece of a wall with windows. */
+	if ( w->numpoints < 3 ) return; if ( legacy ) { VectorSubtract( w->p[2], w->p[0], a ); VectorSubtract( w->p[1], w->p[0], b ); CrossProduct( a, b, plane ); if ( !VectorNormalize( plane, plane ) ) return; }
+	else { VectorCopy( drawSurfaces[i].lightmapVecs[2], plane ); if ( !VectorNormalize( plane, plane ) || WindingArea( w ) < 0.01 ) return; }
 	VectorCopy( plane, faceNormal ); WindingBounds( w, faceMins, faceMaxs ); { float dist = DotProduct( w->p[0], plane ); Cut( i, w );
 	for ( at = first[i] ; at >= 0 ; at = patches[at].next ) { patch_t *p = &patches[at]; VectorCopy( plane, p->n ); p->dist = dist; Centre( p->w, p->p ); p->area = WindingArea( p->w ); WindingBounds( p->w, p->mins, p->maxs ); } }
 }
@@ -186,12 +188,44 @@ static void Blend( const int *list, int n, const vec3_t p, vec3_t out ) {
 		if ( in ) { for ( k = 0 ; k < 3 ; k++ ) out[k] = w[0] * a->total[k] + w[1] * b->total[k] + w[2] * c->total[k]; return; } }
 	{ vec3_t e, f; double t; VectorSubtract( b->p, a->p, e ); VectorSubtract( p, a->p, f ); t = DotProduct( e, e ); t = t > 0 ? DotProduct( e, f ) / t : 0; if ( t < 0 ) t = 0; for ( k = 0 ; k < 3 ; k++ ) out[k] = a->total[k] + t * ( b->total[k] - a->total[k] ); }
 }
+/* The wall a face is a piece of: all flat faces in one plane. EA only looks at the pieces that share a whole edge, and takes the three
+ * nearest patches. So a wall of many pieces got a stripe for each. Here all pieces blend the same patches, each by its size. */
+#define NEAR 96
+#define CELL 256.0
+static int *cellNext, cellHash[16384];
+static int HashOf( int x, int y, int z ) { return ( x * 73 + y * 1021 + z * 8191 ) & 16383; }
+static void CellOf( const vec3_t p, int c[3] ) { int k; for ( k = 0 ; k < 3 ; k++ ) c[k] = (int)floor( p[k] / CELL ); }
+static void HashPatches( void ) {
+	int i, c[3]; memset( cellHash, -1, sizeof( cellHash ) ); cellNext = malloc( ( numPatches + 1 ) * sizeof( int ) );
+	for ( i = numPatches - 1 ; i >= 0 ; i-- ) { const patch_t *p = &patches[i]; int h; if ( p->surface < 0 || p->surface >= numDrawSurfaces || sheets[p->surface].mesh ) continue; CellOf( p->p, c ); h = HashOf( c[0], c[1], c[2] ); cellNext[i] = cellHash[h]; cellHash[h] = i; }
+}
+/* the patches of the wall around a face, after its own */
+static int WallPatches( int i, int **list, int m, int *max ) {
+	const patch_t *o = &patches[first[i]]; const sheet_t *h = &sheets[i]; vec3_t mins, maxs; int k, j, x, y, z, a[3], b[3], c[3], had = m; ClearBounds( mins, maxs ); for ( k = 0 ; k < h->width * h->height ; k++ ) if ( h->s[k].state ) AddPointToBounds( h->s[k].p, mins, maxs );
+	for ( k = 0 ; k < 3 ; k++ ) { mins[k] -= 2 * NEAR; maxs[k] += 2 * NEAR; } CellOf( mins, a ); CellOf( maxs, b );
+	for ( z = a[2] ; z <= b[2] ; z++ ) for ( y = a[1] ; y <= b[1] ; y++ ) for ( x = a[0] ; x <= b[0] ; x++ ) for ( j = cellHash[HashOf( x, y, z )] ; j >= 0 ; j = cellNext[j] ) {
+		const patch_t *q = &patches[j]; if ( q->surface == i || q->surface < 0 || DotProduct( q->n, o->n ) < 0.9995 || fabs( DotProduct( q->p, o->n ) - o->dist - 1 ) > 1.5 ) continue; CellOf( q->p, c ); if ( c[0] != x || c[1] != y || c[2] != z ) continue;
+		for ( k = 0 ; k < 3 && q->p[k] > mins[k] && q->p[k] < maxs[k] ; k++ ) ; if ( k < 3 ) continue; for ( k = 0 ; k < had && (*list)[k] != j ; k++ ) ; if ( k < had ) continue; if ( m == *max ) *list = realloc( *list, ( *max *= 2 ) * sizeof( int ) ); (*list)[m++] = j; }
+	return m;
+}
+/* qfalse: none can be seen from the point */
+static qboolean BlendWall( const int *list, int n, const vec3_t p, const vec3_t normal, vec3_t out ) {
+	int i, k; float r = NEAR, near[3] = { 1e9, 1e9, 1e9 }; double all = 0; vec3_t from, to, d; double sum[3] = { 0, 0, 0 };
+	for ( i = 0 ; i < n ; i++ ) { float l; VectorSubtract( patches[list[i]].p, p, d ); l = VectorLength( d ); for ( k = 0 ; k < 3 ; k++ ) if ( l < near[k] ) { float t = near[k]; near[k] = l; l = t; } }
+	if ( near[2] < 1e8 && near[2] * 1.25 > r ) r = near[2] * 1.25; else if ( near[2] > 1e8 ) r = 1e8;
+	VectorMA( p, 7, normal, from );	/* over sills and frames */ if ( !notrace && !Clear( p, from, 0, -1, NULL ) ) VectorCopy( p, from );
+	for ( i = 0 ; i < n ; i++ ) { const patch_t *q = &patches[list[i]]; double w; float l; VectorSubtract( q->p, p, d ); l = VectorLength( d ); if ( l >= r ) continue; w = 1 - (double)l * l / ( (double)r * r ); w *= w * q->area;
+		VectorMA( q->p, 7, normal, to ); if ( !notrace && !Clear( from, to, 0, -1, NULL ) ) continue; for ( k = 0 ; k < 3 ; k++ ) sum[k] += w * q->total[k]; all += w; }
+	if ( all <= 0 ) return qfalse; for ( k = 0 ; k < 3 ; k++ ) out[k] = sum[k] / all; return qtrue;
+}
 static vec3_t **bounced;
 static void Back( int i ) {
 	sheet_t *h = &sheets[i]; int *near = malloc( ( numSides && i < numDrawSurfaces ? numSides[i] + 2 : 6 ) * sizeof( int ) ), n, k, j, m = 0, max = 64, *list; if ( !h->s ) { free( near ); return; } n = Neighbours( i, near ); list = malloc( max * sizeof( int ) );
 	for ( k = 0 ; k < n ; k++ ) for ( j = first[near[k]] ; j >= 0 ; j = patches[j].next ) { if ( m == max ) list = realloc( list, ( max *= 2 ) * sizeof( int ) ); list[m++] = j; }
 	if ( first[i] < 0 ) m = 0;	/* no patch of its own: it stays dark */
-	bounced[i] = calloc( h->width * h->height, sizeof( vec3_t ) ); if ( m ) for ( k = 0 ; k < h->width * h->height ; k++ ) if ( h->s[k].state ) Blend( list, m, h->s[k].p, bounced[i][k] ); free( near ); free( list );
+	bounced[i] = calloc( h->width * h->height, sizeof( vec3_t ) );
+	if ( m && !legacy && i < numDrawSurfaces && !h->mesh ) { int own = m; m = WallPatches( i, &list, m, &max ); for ( k = 0 ; k < h->width * h->height ; k++ ) if ( h->s[k].state && !BlendWall( list, m, h->s[k].p, drawSurfaces[i].lightmapVecs[2], bounced[i][k] ) ) Blend( list, own, h->s[k].p, bounced[i][k] ); }
+	else if ( m ) for ( k = 0 ; k < h->width * h->height ; k++ ) if ( h->s[k].state ) Blend( list, m, h->s[k].p, bounced[i][k] ); free( near ); free( list );
 }
 void Radiosity( void ) {
 	int i, k, pass, n = numSheets; first = malloc( ( n + 1 ) * sizeof( int ) ); for ( i = 0 ; i < n ; i++ ) first[i] = -1; least = extra ? 50 : fast ? 100 : 65; leastX = extra ? 7.5e-8 : fast ? 2.5e-7 : 1e-7;
@@ -208,7 +242,7 @@ void Radiosity( void ) {
 	RunThreadsOnIndividual( numPatches, qfalse, Pairs ); if ( legacy ) MakeLinks(); else FairLinks();
 	for ( pass = 0 ; pass < bounces ; pass++ ) { RunThreadsOnIndividual( numPatches, qfalse, Collect ); for ( i = 0 ; i < numPatches ; i++ ) { patch_t *p = &patches[i]; for ( k = 0 ; k < 3 ; k++ ) { p->total[k] += p->got[k]; p->light[k] = p->got[k] * p->refl[k]; } } }
 	memset( edgeHash, -1, sizeof( edgeHash ) ); sides = calloc( numDrawSurfaces + 1, sizeof( *sides ) ); numSides = calloc( numDrawSurfaces + 1, sizeof( int ) ); for ( i = 0 ; i < numDrawSurfaces ; i++ ) if ( sheets[i].s ) SurfaceEdges( i );
-	bounced = calloc( n + 1, sizeof( *bounced ) ); RunThreadsOnIndividual( n, qfalse, Back ); for ( i = 0 ; i < n ; i++ ) if ( bounced[i] ) { sheet_t *h = &sheets[i]; for ( k = 0 ; k < h->width * h->height ; k++ ) VectorAdd( h->color[k], bounced[i][k], h->color[k] ); free( bounced[i] ); }
+	if ( !legacy ) HashPatches(); bounced = calloc( n + 1, sizeof( *bounced ) ); RunThreadsOnIndividual( n, qfalse, Back ); for ( i = 0 ; i < n ; i++ ) if ( bounced[i] ) { sheet_t *h = &sheets[i]; for ( k = 0 ; k < h->width * h->height ; k++ ) VectorAdd( h->color[k], bounced[i][k], h->color[k] ); free( bounced[i] ); }
 	_printf( "%5i radiosity patches\n", numPatches );
 }
 

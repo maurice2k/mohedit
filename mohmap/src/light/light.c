@@ -162,10 +162,12 @@ static void Direct( const vec3_t p, const vec3_t n, int leaf, vec3_t color ) {
 	for ( i = 0 ; i < numSources ; i++ ) { if ( sources[i].leaf != last ) { last = sources[i].leaf; sees = ClusterSees( c, dleafs[last].cluster ); } if ( !sees ) continue; if ( sources[i].num >= 0 ) FromLight( &lights[sources[i].num], p, n, leaf, color ); else FromArea( &areas[-sources[i].num - 1], p, n, leaf, color ); }
 	if ( haveSun && SkyLeaf( leaf ) ) { angle = n ? DotProduct( n, sunDirection ) : 1; if ( angle > 0.0001 && SeesSky( p, sunDirection, leaf, &f ) && f > 0 ) { if ( !haveDiffuse ) angle *= 1.3f; for ( i = 0 ; i < 3 ; i++ ) color[i] += angle * sunColor[i] * f; } }
 }
-void LightingAtSample( const vec3_t p, const vec3_t n, int leaf, vec3_t color ) {
+/* part and of: only every of-th direction of the sky, for of points that share them */
+static void LightingFrom( const vec3_t p, const vec3_t n, int leaf, vec3_t color, int part, int of ) {
 	int i; vec3_t from; Direct( p, n, leaf, color ); if ( !haveSun || !haveDiffuse || !SkyLeaf( leaf ) ) return; VectorAdd( p, n, from );
-	for ( i = 0 ; i < numSky ; i++ ) { const float *d = skyDirs[skyList[i]]; float a = DotProduct( d, n ); if ( a <= 0 || !SeesSky( from, d, leaf, NULL ) ) continue; a = ( 1 - ( 1 - a ) / 2 ) * skyFactor; VectorMA( color, a, sunDiffuse, color ); }
+	for ( i = part ; i < numSky ; i += of ) { const float *d = skyDirs[skyList[i]]; float a = DotProduct( d, n ); if ( a <= 0 || !SeesSky( from, d, leaf, NULL ) ) continue; a = ( 1 - ( 1 - a ) / 2 ) * skyFactor * of; VectorMA( color, a, sunDiffuse, color ); }
 }
+void LightingAtSample( const vec3_t p, const vec3_t n, int leaf, vec3_t color ) { LightingFrom( p, n, leaf, color, 0, 1 ); }
 void LightAround( const vec3_t p, int leaf, vec3_t color ) {
 	int i; Direct( p, NULL, leaf, color ); if ( !haveSun || !haveDiffuse || !SkyLeaf( leaf ) ) return;
 	for ( i = 0 ; i < numSky ; i++ ) if ( SeesSky( p, skyDirs[skyList[i]], leaf, NULL ) ) { VectorMA( color, 30, sunDiffuse, color ); return; }
@@ -181,7 +183,7 @@ void ColorToBytes( const vec3_t color, byte *out, float limit ) {
 /* ---- the work ---- */
 static void LightOne( int i ) {
 	sheet_t *h = &sheets[i]; int k, j, m; for ( k = 0 ; k < h->width * h->height ; k++ ) { const sample_t *o = &h->s[k]; if ( !o->state ) continue;
-		if ( extra ) { vec3_t p[4], n[4], c, sum = { 0, 0, 0 }; m = ExtraPlaces( i, k, p, n ); if ( m ) { for ( j = 0 ; j < m ; j++ ) { LightingAtSample( p[j], n[j], o->leaf, c ); VectorAdd( sum, c, sum ); } VectorScale( sum, 1.0 / m, h->color[k] ); continue; } }
+		if ( extra ) { vec3_t p[4], n[4], c, sum = { 0, 0, 0 }; m = ExtraPlaces( i, k, p, n ); if ( m ) { for ( j = 0 ; j < m ; j++ ) { if ( legacy ) LightingAtSample( p[j], n[j], o->leaf, c ); else LightingFrom( p[j], n[j], o->leaf, c, j, m );	/* the four points share the sky: a quarter of the rays */ VectorAdd( sum, c, sum ); } VectorScale( sum, 1.0 / m, h->color[k] ); continue; } }
 		LightingAtSample( o->p, o->n, o->leaf, h->color[k] ); }
 }
 static byte **stored; static int overbright;

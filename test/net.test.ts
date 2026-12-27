@@ -22,3 +22,9 @@ test('bounced light carries on across blocks of different height, but not under 
   const count = (open?: (p: V3) => boolean) => { const M = new NetMaker([0, 0, 0], 2); list.forEach(s => M.sheet(s, lit(s), [1, 1, 1])); return M.groups(open).map(g => g[1]); }, own = count(), both = count(() => true);
   assert.equal(both[0], own[0] + own[1]); assert.equal(both[1], own[0] + own[1]); assert.deepEqual(both.slice(2), own.slice(2)); assert.deepEqual(count(p => Math.abs(p[0] - 64) > 4), own); assert.equal(count(p => Math.abs(p[0] - 64) > 4 || p[2] > 100)[0], both[0]);
 });
+test('the slivers of a wall share their patches, and no light is lost', () => {
+  /* A wall of 64 x 128 units: once as a single face, once as 16 strips of 4 units. */
+  const n: V3 = [0, -1, 0], strip = (a: number, b: number) => sheetOf([[a, 0, 0], [b, 0, 0], [b, 0, 128], [a, 0, 128]], n), lit = (s: Sheet) => { const r = new Uint16Array(s.w * s.h * 4); for (let i = 0; i < r.length; i += 4) r.set([50 * FINE, 50 * FINE, 50 * FINE, 255], i); return r; };
+  const build = (l: Sheet[], open?: (p: V3) => boolean) => { const M = new NetMaker([0, 0, 0], 2); l.forEach(s => M.sheet(s, lit(s), [1, 1, 1])); const g = M.groups(open); return { g, N: M.done() }; }, sum = (a: Float32Array) => a.reduce((x, y) => x + y, 0), one = build([strip(0, 64)], () => true), strips = Array.from({ length: 16 }, (_, i) => strip(i * 4, i * 4 + 4)), loose = build(strips), many = build(strips, () => true);
+  assert.ok(loose.N.n >= 32); assert.equal(many.N.n, one.N.n); assert.ok(Math.abs(sum(many.N.area) - 64 * 128) < 1); assert.deepEqual([...many.N.first].map(Math.round), [...one.N.first].map(Math.round)); for (const [from, count] of many.g) assert.deepEqual([...many.N.lists.slice(from, from + count)].sort(), [...many.N.lists.slice(many.g[0][0], many.g[0][0] + many.g[0][1])].sort());
+});

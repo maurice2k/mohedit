@@ -39,6 +39,8 @@ export function cutUp(face: V3[], chop = 96, least = 64): V3[][] {
 }
 const areaOf = (v: V3[]) => { let a: V3 = [0, 0, 0]; for (let i = 1; i < v.length - 1; i++) a = add(a, cross(sub(v[i], v[0]), sub(v[i + 1], v[0]))); return len(a) / 2; };
 
+/** How far around a face the patches of the same wall count for its bounced light. */
+const REACH = 160;
 /** Do two outlines in one plane share a piece of an edge that is not hidden all along? */
 function touching(a: Sheet, b: Sheet, open: (p: V3) => boolean): boolean {
   for (let i = 0; i < a.p.length; i++) { const p = a.p[i], e = sub(a.p[(i + 1) % a.p.length], p), l = len(e); if (l < 2) continue; const u: V3 = [e[0] / l, e[1] / l, e[2] / l], at = (q: V3): [number, number] => { const w = sub(q, p), t = dot(w, u); return [t, Math.sqrt(Math.max(0, dot(w, w) - t * t))]; };
@@ -65,17 +67,32 @@ export class NetMaker {
   }
   /** Faces of one plane that touch along a part of their edges, such as the blocks of a wall with different heights. `open`: is this place free? What a wall stands on is no neighbour. */
   private besides(open: (p: V3) => boolean): Map<number, Set<number>> {
-    const planes = new Map<string, { i: number; s: Sheet; lo: V3; hi: V3 }[]>(), out = new Map<number, Set<number>>(), join = (a: number, b: number) => { const l = out.get(a); if (l) l.add(b); else out.set(a, new Set([b])); };
-    this.sheets.forEach(({ s, own }, i) => { if (!own.length) return; const d = dot(s.n, s.p[0]), x = { i, s, ...boxAt(s.p) }; for (const e of new Set([Math.round(d / 4 - 0.25), Math.round(d / 4 + 0.25)])) { const k = `${s.n.map(v => Math.round(v * 50)).join()},${e}`, l = planes.get(k); if (l) l.push(x); else planes.set(k, [x]); } });
-    for (const l of planes.values()) { l.sort((a, b) => a.lo[0] - b.lo[0]); for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length && l[j].lo[0] <= l[i].hi[0] + 0.3; j++) { const a = l[i], b = l[j]; if (a.lo[1] > b.hi[1] + 0.3 || b.lo[1] > a.hi[1] + 0.3 || a.lo[2] > b.hi[2] + 0.3 || b.lo[2] > a.hi[2] + 0.3 || out.get(a.i)?.has(b.i) || Math.abs(dot(a.s.n, sub(b.s.p[0], a.s.p[0]))) > 0.6 || dot(a.s.n, b.s.n) < 0.999) continue; if (touching(a.s, b.s, open)) { join(a.i, b.i); join(b.i, a.i); } } }
-    return out;
+    const cells = new Map<string, { i: number; s: Sheet; lo: V3; hi: V3 }[]>(), out = new Map<number, Set<number>>(), join = (a: number, b: number) => { const l = out.get(a); if (l) l.add(b); else out.set(a, new Set([b])); };
+    this.sheets.forEach(({ s, own }, i) => { if (!own.length) return; const x = { i, s, ...boxAt(s.p) }, [a, b] = [x.lo, x.hi].map((p, k) => p.map(v => Math.floor((v + (k ? 0.3 : -0.3)) / 256))); for (let u = a[0]; u <= b[0]; u++) for (let v = a[1]; v <= b[1]; v++) for (let w = a[2]; w <= b[2]; w++) { const k = `${u},${v},${w}`, l = cells.get(k); if (l) l.push(x); else cells.set(k, [x]); } });
+    for (const l of cells.values()) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const a = l[i], b = l[j]; if (dot(a.s.n, b.s.n) < 0.999 || a.lo[0] > b.hi[0] + 0.3 || b.lo[0] > a.hi[0] + 0.3 || a.lo[1] > b.hi[1] + 0.3 || b.lo[1] > a.hi[1] + 0.3 || a.lo[2] > b.hi[2] + 0.3 || b.lo[2] > a.hi[2] + 0.3 || out.get(a.i)?.has(b.i) || Math.abs(dot(a.s.n, sub(b.s.p[0], a.s.p[0]))) > 2) continue; if (touching(a.s, b.s, open)) { join(a.i, b.i); join(b.i, a.i); } }
+    this.gatherSmall(out, open);
+    /* A wall can be made of narrow strips. All of it that is near counts, so that both sides of a seam look at the same patches. */
+    const box = new Map([...out.keys()].map(i => [i, boxAt(this.sheets[i].s.p)] as const)), all = new Map<number, Set<number>>();
+    for (const i of out.keys()) { const a = box.get(i)!, had = new Set([i]), todo = [i]; for (let i = todo.pop(); i !== undefined; i = todo.pop()) for (const j of out.get(i)!) { const b = box.get(j)!; if (had.has(j) || [0, 1, 2].some(k => b.lo[k] - a.hi[k] > REACH || a.lo[k] - b.hi[k] > REACH)) continue; had.add(j); todo.push(j); } all.set(i, had); }
+    return all;
+  }
+  /** A wall of many small blocks would get a patch for every sliver, and one close to a roof far too much light. So small ones of a wall that lie in the same square of 64 units become one, as if the wall were a single face. */
+  private gatherSmall(beside: Map<number, Set<number>>, open: (p: V3) => boolean) {
+    const now = Int32Array.from({ length: this.n }, (_, i) => i), done = new Set<number>(), P = (i: number): V3 => [this.at[i * 3], this.at[i * 3 + 1], this.at[i * 3 + 2]]; let some = false;
+    for (const first of beside.keys()) {
+      if (done.has(first)) continue; const wall = [first], n = this.sheets[first].s.n, a = n.map(Math.abs), z = a[2] >= a[0] && a[2] >= a[1] ? 2 : a[0] >= a[1] ? 0 : 1, x = z === 0 ? 1 : 0, y = z === 2 ? 1 : 2, kx = Math.hypot(1, n[x] / n[z]) / 64, ky = Math.hypot(1, n[y] / n[z]) / 64, cells = new Map<string, number[]>(); done.add(first); for (const i of wall) for (const j of beside.get(i)!) if (!done.has(j)) { done.add(j); wall.push(j); }
+      for (const i of wall.sort((a, b) => a - b)) for (const k of this.sheets[i].own) { if (this.area[k] >= 2048) continue; const p = P(k), key = Math.floor(p[x] * kx) + ',' + Math.floor(p[y] * ky), l = cells.get(key); if (l) l.push(k); else cells.set(key, [k]); }
+      for (const l of cells.values()) { if (l.length < 2) continue; const A = l.reduce((m, k) => m + this.area[k], 0), big = l.reduce((m, k) => this.area[k] > this.area[m] ? k : m), to = l[0], mean = (v: number[]) => [0, 1, 2].map(q => l.reduce((m, k) => m + v[k * 3 + q] * this.area[k], 0) / A) as V3, c = mean(this.at), at = open(c) ? c : P(big), own = mean(this.first), give = mean(this.give); for (let q = 0; q < 3; q++) { this.at[to * 3 + q] = at[q]; this.first[to * 3 + q] = own[q]; this.give[to * 3 + q] = give[q]; } this.area[to] = A; for (const k of l) now[k] = to; some = true; }
+    }
+    if (!some) return; let n = 0; const at = new Int32Array(this.n); for (let i = 0; i < this.n; i++) if (now[i] === i) { for (const v of [this.at, this.nrm, this.first, this.give]) for (let q = 0; q < 3; q++) v[n * 3 + q] = v[i * 3 + q]; this.area[n] = this.area[i]; this.ground[n] = this.ground[i]; at[i] = n++; }
+    for (const v of [this.at, this.nrm, this.first, this.give]) v.length = n * 3; this.area.length = this.ground.length = this.n = n; for (const s of this.sheets) s.own = [...new Set(s.own.map(k => at[now[k]]))];
   }
   /** For every sheet handed in, in that order, the patches its light points look at: its own and those of faces that carry on smoothly. */
   groups(open?: (p: V3) => boolean): Group[] {
     const beside = open ? this.besides(open) : null;
     const at = new Map<string, { i: number; a: V3; b: V3 }[]>(), k = (p: V3) => `${Math.round(p[0] * 4)},${Math.round(p[1] * 4)},${Math.round(p[2] * 4)}`, edge = (s: Sheet, j: number) => { const i = (j + 1) % s.p.length, A = k(s.p[j]), B = k(s.p[i]), n = s.smooth, a = n ? n[j] : s.n, b = n ? n[i] : s.n; return A < B ? { key: A + '|' + B, a, b } : { key: B + '|' + A, a: b, b: a }; };
     this.sheets.forEach(({ s, own }, i) => { if (own.length) s.p.forEach((_, j) => { const e = edge(s, j), l = at.get(e.key), x = { i, a: e.a, b: e.b }; if (l) l.push(x); else at.set(e.key, [x]); }); });
-    return this.sheets.map(({ s, own }, i) => { const l = [...own], had = new Set([i]); s.p.forEach((_, j) => { const e = edge(s, j), o = at.get(e.key)?.find(o => o.i !== i && dot(o.a, e.a) >= 0.99 && dot(o.b, e.b) >= 0.99); if (o && !had.has(o.i)) { had.add(o.i); l.push(...this.sheets[o.i].own); } }); for (const o of beside?.get(i) || []) if (!had.has(o)) { had.add(o); l.push(...this.sheets[o].own); } return this.list(l); });
+    return this.sheets.map(({ s, own }, i) => { const l = [...own], had = new Set([i]); s.p.forEach((_, j) => { const e = edge(s, j), o = at.get(e.key)?.find(o => o.i !== i && dot(o.a, e.a) >= 0.99 && dot(o.b, e.b) >= 0.99); if (o && !had.has(o.i)) { had.add(o.i); l.push(...this.sheets[o.i].own); } }); const wall = beside?.get(i); if (wall) { for (const o of wall) had.add(o); return this.list([...new Set([...had].sort((a, b) => a - b).flatMap(o => this.sheets[o].own))]); } return this.list(l); });
   }
   /** A curve as rows of points, `h` in a row. */
   curve(pos: ArrayLike<number>, nrm: ArrayLike<number>, h: number, raw: Uint16Array, color: V3, buried: (p: V3) => boolean): Group {

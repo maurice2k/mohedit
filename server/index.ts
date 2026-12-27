@@ -250,7 +250,7 @@ async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     case 'GET claude': return json(r, claude.panel()); /* CLAUDE */
     case 'POST claude': claude.set(JSON.parse((await readBody(q)).toString())); return json(r, claude.panel());
     case 'GET tools': return json(r, { mohmap: findMohmap(here).hint, slow: findMohmap(here).slow, ea: noEA(), wine: !WIN });
-    case 'GET version': return json(r, { app: 'mohedit', ready: true, version: release?.version || 'dev', update: await latest(), page: release?.repo ? `https://github.com/${release.repo}/releases/latest` : '' });
+    case 'GET version': return json(r, { app: 'mohedit', ready: true, version: release?.version || 'dev', shown: release?.version || `${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version} (from source)`, update: await latest(), page: release?.repo ? `https://github.com/${release.repo}/releases/latest` : '' });
     case 'GET folder': return json(r, { folder: root, next: settings().game || '', fixed: !!process.env.MOH_DIR });
     case 'POST folder': { if (process.env.MOH_DIR) throw new Bad('MOH_DIR decides which folder is used.'); const d = gameRoot((await readBody(q)).toString('utf8', 0, 4096)), no = gameTrouble(d); if (no) throw new Bad(no); keep({ game: d }); return json(r, { folder: d, now: d === resolve(root) }); }
     case 'POST check': return check(r, g('key'), mapName(g('name')));

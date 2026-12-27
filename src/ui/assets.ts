@@ -33,6 +33,11 @@ export class Assets {
     if (key === 'common/caulk') m.color.set('#57544b'); else if (t?.path) { const p = t.path; this.queue.push(async () => { const i = await image(p, t.pak); this.average.set(key, mean(i.data)); const x = new THREE.DataTexture(i.data, i.w, i.h, THREE.RGBAFormat); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.colorSpace = THREE.SRGBColorSpace; x.magFilter = THREE.LinearFilter; x.minFilter = THREE.LinearMipmapLinearFilter; x.generateMipmaps = true; x.anisotropy = 8; x.needsUpdate = true; mat.map = x; mat.color.set('#ffffff'); mat.needsUpdate = true; }); this.run(); }
     return m;
   }
+  /** Small picture of what a model wears, whole and not stretched. The name is a shader of a model or a texture of the list. Gives the size of the real picture. */
+  async skin(t: string, c: HTMLCanvasElement, still = () => true): Promise<[number, number] | null> {
+    await Promise.all([this.need([t], true), this.need([t])]); const a = this.info.get('*' + see(t)), b = this.info.get(see(t)), i = (/^(?!models\/|textures\/).+\//i.test(t) ? [b, a] : [a, b]).find(x => x?.path); if (!i?.path) return null;
+    const m = await image(i.path, i.pak); if (!still()) return null; const s = new OffscreenCanvas(m.w, m.h), x = c.getContext('2d')!, k = Math.min(c.width / m.w, c.height / m.h), w = m.w * k, h = m.h * k; s.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(m.data.buffer), m.w, m.h), 0, 0); x.clearRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(s, (c.width - w) / 2, (c.height - h) / 2, w, h); return [m.w, m.h];
+  }
   /** Small picture for the texture list. */
   thumb(t: string, c: HTMLCanvasElement) { if (this.asked.has(t + c.dataset.n)) return; void (async () => { await this.need([t]); const i = this.info.get(see(t)); if (!i?.path) return; const m = await image(i.path, i.pak), s = new OffscreenCanvas(m.w, m.h); s.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(m.data.buffer), m.w, m.h), 0, 0); const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, c.width, c.height); })().catch(() => {}); }
 }

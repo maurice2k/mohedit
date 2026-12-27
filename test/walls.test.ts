@@ -18,6 +18,10 @@ test('a reflection layer is not the picture', () => {
   const s = parseShaders('a\n{\n{\nmap textures/poster.tga\ntcGen environment\n}\n{\nmap textures/floor.tga\nrgbGen identity\n}\n{\nmap $lightmap\nblendFunc GL_DST_COLOR GL_ZERO\n}\n}\nb\n{\n{\nmap textures/only.tga\ntcGen environment\n}\n}\nc\n{\n{\nmap textures/leaf.tga\nalphaFunc GE128\n}\n}')
   assert.deepEqual(s.map(x => [x.img, x.blend, x.mask]), [['textures/floor', '', false], ['textures/only', '', false], ['textures/leaf', '', true]]);
 });
+test('glass that only shines a little says how much', () => {
+  const s = parseShaders('a\n{\n{\nmap textures/glass.jpg\nblendFunc GL_ONE GL_ONE\nrgbGen constant 0.16 0.18 0.2\n}\n}\nb\n{\n{\nmap textures/glass.jpg\nblendFunc add\nrgbGen const ( 0.5 0.5 1 )\n}\n}\nc\n{\n{\nmap textures/glass.jpg\nblendFunc add\nrgbGen identity\n}\n}\nd\n{\n{\nmap textures/wall.jpg\nrgbGen constant 0.1 0.1 0.1\n}\n}');
+  assert.deepEqual(s.map(x => x.tint), [[0.16, 0.18, 0.2], [0.5, 0.5, 1], undefined, undefined]);
+});
 test('inner walls snap to walls and never leave the building', () => {
   const b = newBuilding([[0, 0], [512, 0], [512, 256], [256, 256], [256, 512], [0, 512]], 128, 0);
   assert.deepEqual(wallEnd(b, 0, [16, 128], [900, 130], 18), [496, 128]); assert.deepEqual(wallEnd(b, 0, [16, 400], [480, 400], 18), [240, 400]); assert.deepEqual(wallEnd(b, 0, [16, 128], [482, 128], 18), [496, 128]); assert.deepEqual(wallEnd(b, 0, [16, 128], [200, 128], 18), [200, 128]);

@@ -56,6 +56,8 @@ void	PrepareSamples( int i );						/* one after the other: id's mesh code has gl
 void	PlaceSamples( int i );
 void	TerrainNormals( void ); extern vec3_t (*terrainNormal)[9][9];
 int		ExtraPlaces( int i, int k, vec3_t p[4], vec3_t n[4] );	/* -extra: up to four places around a light point */
+/* wall.c */
+void	EvenWalls( void );								/* the pieces of a wall share their light points */
 /* image.c */
 void	MeanColor( const shaderInfo_t *si, vec3_t color );
 float	ReflectOf( const shaderInfo_t *si );

@@ -10,12 +10,12 @@ void main(){ vUv = uv; vLm = lm; vC = light; vec4 mvPosition = modelViewMatrix *
 #include <clipping_planes_vertex>
 }`;
 /* Measured against the game: picture^(1/gamma) * light * 2, in plain bytes. Its brightness setting only touches the picture. */
-export const FRAG = `uniform sampler2D map, lights; uniform float cut, boost, gamma; uniform bool plain, solid; uniform vec4 fog; uniform float fades; varying vec2 vUv, vLm; varying vec3 vC; varying float vZ;
+export const FRAG = `uniform sampler2D map, lights; uniform float cut, boost, gamma; uniform bool plain, solid; uniform vec3 tint; uniform vec4 fog; uniform float fades; varying vec2 vUv, vLm; varying vec3 vC; varying float vZ;
 #include <clipping_planes_pars_fragment>
 vec3 bytes(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(0.41666)) - 0.055, step(0.0031308, c)); }
 void main(){
 #include <clipping_planes_fragment>
-if (fog.w > 0.0 && vZ > fog.w) discard; vec4 t = texture2D(map, vUv); if (t.a < cut) discard; vec3 l = texture2D(lights, vLm).rgb * vC * boost; l /= max(1.0, max(l.r, max(l.g, l.b))); gl_FragColor = vec4(pow(bytes(t.rgb), vec3(gamma)) * (plain ? vec3(1.0) : l), solid ? 1.0 : t.a);
+if (fog.w > 0.0 && vZ > fog.w) discard; vec4 t = texture2D(map, vUv); if (t.a < cut) discard; vec3 l = texture2D(lights, vLm).rgb * vC * boost; l /= max(1.0, max(l.r, max(l.g, l.b))); gl_FragColor = vec4(pow(bytes(t.rgb), vec3(gamma)) * (plain ? tint : l), solid ? 1.0 : t.a);
 if (fog.w > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, fades < 0.0 ? fog.rgb : vec3(fades), clamp(vZ / fog.w, 0.0, 1.0)); }`;
 /** Colour and distance, 0 for none. Shared by every material. */
 export const FOG = { value: new THREE.Vector4() };
@@ -23,7 +23,7 @@ export const FOG = { value: new THREE.Vector4() };
 export function litMaterials(as: Assets, atlas: THREE.Texture, gamma: number) {
   const white = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1), mats = new Map<string, THREE.ShaderMaterial>(); white.needsUpdate = true;
   return {
-    get(key: string, two: boolean, boost = 2) { const id = key + two + boost; let m = mats.get(id); if (m) return m; const src = as.mat(key, two), i = as.info.get(key), see = i?.blend === 'blend' || i?.blend === 'add' || i?.blend === 'filter'; m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, clipping: true, uniforms: { fog: FOG, /* what adds light fades to black, what takes light away to white */ fades: { value: i?.blend === 'add' ? 0 : i?.blend === 'filter' ? 1 : -1 }, map: { value: white }, lights: { value: atlas }, cut: { value: i?.mask ? 0.5 : 0 }, boost: { value: boost }, gamma: { value: 1 / gamma }, /* Shaders keep other things than transparency in there, such as shine. */ solid: { value: !see }, plain: { value: i?.blend === 'add' || i?.blend === 'filter' } }, side: src.side, transparent: see, depthWrite: !see, blending: src.blending, toneMapped: false }); const k = m; m.onBeforeRender = () => { k.uniforms.map.value = src.map || white; k.uniformsNeedUpdate = true; }; mats.set(id, m); return m; },
+    get(key: string, two: boolean, boost = 2) { const id = key + two + boost; let m = mats.get(id); if (m) return m; const src = as.mat(key, two), i = as.info.get(key), see = i?.blend === 'blend' || i?.blend === 'add' || i?.blend === 'filter'; m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, clipping: true, uniforms: { fog: FOG, /* what adds light fades to black, what takes light away to white */ fades: { value: i?.blend === 'add' ? 0 : i?.blend === 'filter' ? 1 : -1 }, map: { value: white }, lights: { value: atlas }, tint: { value: new THREE.Vector3(...(i?.tint || [1, 1, 1])) }, cut: { value: i?.mask ? 0.5 : 0 }, boost: { value: boost }, gamma: { value: 1 / gamma }, /* Shaders keep other things than transparency in there, such as shine. */ solid: { value: !see }, plain: { value: i?.blend === 'add' || i?.blend === 'filter' } }, side: src.side, transparent: see, depthWrite: !see, blending: src.blending, toneMapped: false }); const k = m; m.onBeforeRender = () => { k.uniforms.map.value = src.map || white; k.uniformsNeedUpdate = true; }; mats.set(id, m); return m; },
     free() { mats.forEach(m => m.dispose()); white.dispose(); }
   };
 }

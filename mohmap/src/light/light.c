@@ -225,6 +225,7 @@ int LightMain( int argc, char **argv ) {
 	n = numSheets = numDrawSurfaces + numTerraPatches; sheets = calloc( n + 1, sizeof( *sheets ) ); for ( i = 0 ; i < n ; i++ ) PrepareSamples( i );
 	t = I_FloatTime(); RunThreadsOnIndividual( n, qfalse, PlaceSamples ); _printf( "%5.1f seconds: light points\n", I_FloatTime() - t );
 	t = I_FloatTime(); RunThreadsOnIndividual( n, qfalse, LightOne ); _printf( "%5.1f seconds: direct light\n", I_FloatTime() - t );
+	if ( !legacy ) { t = I_FloatTime(); EvenWalls(); _printf( "%5.1f seconds: even walls\n", I_FloatTime() - t ); }
 	if ( bounces > 0 && HaveVis() ) { t = I_FloatTime(); Radiosity(); _printf( "%5.1f seconds: bounced light\n", I_FloatTime() - t ); }
 	for ( j = -1, i = 0 ; i < n ; i++ ) if ( sheets[i].s ) { int page, x, y; PageOf( i, &page, &x, &y ); if ( page > j ) j = page; }
 	numLightBytes = ( j + 1 ) * LIGHTMAP_WIDTH * LIGHTMAP_HEIGHT * 3; memset( lightBytes, 0, numLightBytes ); stored = calloc( n + 1, sizeof( *stored ) ); RunThreadsOnIndividual( n, qfalse, Finish ); for ( i = 0 ; i < n ; i++ ) Store( i );
